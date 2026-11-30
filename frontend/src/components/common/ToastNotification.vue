@@ -187,7 +187,7 @@ export default {
 }
 
 .toast-action:hover {
-  background: rgba(249, 115, 22, 0.12);
+  background: rgba(45, 212, 191, 0.12);
   border-color: var(--primary);
 }
 
