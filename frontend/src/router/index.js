@@ -14,6 +14,7 @@ import ServerFilesPage from '../views/server/ServerFilesPage.vue'
 import ServerBackupsPage from '../views/server/ServerBackupsPage.vue'
 import ServerSchedulesPage from '../views/server/ServerSchedulesPage.vue'
 import ServerPlayitPage from '../views/server/ServerPlayitPage.vue'
+import ServerDiagnosticsPage from '../views/server/ServerDiagnosticsPage.vue'
 import ServerSettingsPage from '../views/server/ServerSettingsPage.vue'
 import ServerGeneralSettingsPage from '../views/server/ServerGeneralSettingsPage.vue'
 
@@ -50,6 +51,7 @@ const routes = [
       { path: 'backups',  name: 'ServerBackups',  component: ServerBackupsPage },
       { path: 'schedules', name: 'ServerSchedules', component: ServerSchedulesPage },
       { path: 'playit',   name: 'ServerPlayit',   component: ServerPlayitPage },
+      { path: 'diagnostics', name: 'ServerDiagnostics', component: ServerDiagnosticsPage },
       { path: 'properties', name: 'ServerSettings', component: ServerSettingsPage },
       { path: 'settings/:section?', name: 'ServerGeneralSettings', component: ServerGeneralSettingsPage }
     ]

@@ -1,4 +1,5 @@
 """Flask application factory and shared extensions."""
+import logging
 import os
 import sys
 from pathlib import Path
@@ -53,15 +54,41 @@ def create_app() -> Flask:
 
     CORS(app, origins=config.CORS_ORIGINS)
 
+    # Local import: backend.bedrock.service reaches the server installer, which
+    # imports backend.core. A module-level import here would close that cycle
+    # while backend.core is still initialising.
+    from backend.bedrock.routes import bedrock_bp
+
     app.register_blueprint(server_bp)
     app.register_blueprint(modrinth_bp)
     app.register_blueprint(system_bp)
     app.register_blueprint(backups_bp)
     app.register_blueprint(players_bp)
     app.register_blueprint(playit_bp)
+    app.register_blueprint(bedrock_bp)
     app.register_blueprint(integrations_bp)
     app.register_blueprint(schedules_bp)
     app.register_blueprint(statuspage_bp)
+
+    # Bedrock crossplay depends on the local playit agent, and its own boot
+    # auto-start skips after a graceful shutdown (which persists "stopped on
+    # purpose"). Re-arm it when a server still has crossplay enabled. Best
+    # effort and non-blocking: agent.start() only spawns its worker thread.
+    try:
+        from backend.bedrock import service as bedrock_service
+        bedrock_service.resume_enabled_agents()
+    except Exception:  # pragma: no cover - startup must never fail for this
+        logging.getLogger(__name__).exception("bedrock agent re-arm failed")
+
+    # playit's NetherNet signaling occasionally rejects registration (429) and
+    # Geyser never retries on its own. The watchdog tails the server log and
+    # restarts it a bounded number of times so NetherNet recovers without a
+    # manual restart. Best effort: it only starts a daemon thread.
+    try:
+        from backend.bedrock import watchdog as bedrock_watchdog
+        bedrock_watchdog.start()
+    except Exception:  # pragma: no cover - startup must never fail for this
+        logging.getLogger(__name__).exception("bedrock watchdog failed to start")
 
     # One-time startup cleanup: flip stale 'installing'/'starting' statuses
     # left over from a previous run. Tolerates a missing/malformed index.
