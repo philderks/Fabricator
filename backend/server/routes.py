@@ -2066,10 +2066,12 @@ def install_server(server_id, server):
                 updates: dict = {'status': 'stopped'}
                 if result.launch is not None:
                     updates['launch'] = result.launch.to_dict()
-                if loader_version:
-                    # A Fabric/Quilt server.jar does not name its build, so a
-                    # later pack switch can only compare against this (#104).
-                    updates['loaderVersion'] = loader_version
+                # A Fabric/Quilt server.jar does not name its build, so a later
+                # pack switch or loader update can only compare against this
+                # (#104). Without a pack pin, the installer reports its pick.
+                installed_build = loader_version or (result.details or {}).get('loader_version')
+                if installed_build:
+                    updates['loaderVersion'] = installed_build
                 storage.update_server(server_id, updates)
                 if modpack_intent and prepared is not None:
                     _install_pending_modpack(
