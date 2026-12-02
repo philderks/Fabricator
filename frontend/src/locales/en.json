@@ -1278,14 +1278,22 @@
       "title": "Minecraft version upgrade",
       "targetLabel": "Target Minecraft version",
       "current": "Upgrade {version}",
-      "description": "Fabricator creates a full backup, stops the server, and installs the selected Vanilla or Paper release. Downgrades are blocked.",
+      "description": "Fabricator creates a full backup, stops the server, and installs the selected release. Downgrades are blocked.",
       "working": "Working: {phase}",
       "submit": "Upgrade server",
       "confirm": "Create a full backup and upgrade {name} from {from} to {to}? Downgrades are not supported; restore the new backup if you need to go back.",
       "started": "Upgrade started. Fabricator is creating a full backup before replacing the server version.",
       "done": "Server upgraded to {version}. Your pre-upgrade backup is ready to restore if needed.",
       "failed": "The server upgrade failed. Your pre-upgrade backup is available for restore.",
-      "startFailed": "Could not start the server upgrade."
+      "startFailed": "Could not start the server upgrade.",
+      "loader": {
+        "title": "Loader update",
+        "targetLabel": "Target loader version",
+        "current": "Update loader {version}",
+        "description": "Fabricator creates a full backup, stops the server, and installs the selected loader build for the same Minecraft version. Your mods are left as they are.",
+        "submit": "Update loader",
+        "confirm": "Create a full backup and update the loader of {name} from {from} to {to}? Restore the new backup if you need to go back."
+      }
     },
     "mode": {
       "title": "Mode",

@@ -1,4 +1,4 @@
-"""Safety contract tests for the vanilla/Paper server upgrade service."""
+"""Safety contract tests for the server upgrade service."""
 from types import SimpleNamespace
 
 import pytest
@@ -120,7 +120,7 @@ def test_upgrade_restores_original_jar_when_install_fails(monkeypatch, tmp_path)
 @pytest.mark.parametrize(
     ("loader", "target", "message"),
     [
-        ("fabric", "1.21", "only supports vanilla and Paper"),
+        ("fabric", "1.21", "only supported for Vanilla"),
         ("vanilla", "1.20.1", "must be newer"),
         ("paper", "1.20", "must be newer"),
     ],
@@ -132,6 +132,13 @@ def test_upgrade_rejects_unsupported_loaders_and_downgrades(monkeypatch, loader,
 
     with pytest.raises(upgrade.UpgradeError, match=message):
         upgrade.upgrade_server("srv_upgrade", target)
+
+
+@pytest.mark.parametrize("loader", ["vanilla", "paper", "folia", "purpur", "pufferfish"])
+def test_upgrade_accepts_every_jar_only_loader(loader):
+    from backend.server import upgrade
+
+    assert upgrade.validate_upgrade(_server(loader=loader), "1.21") == "1.21"
 
 
 @pytest.mark.parametrize(
@@ -342,3 +349,22 @@ def test_upgrade_route_dispatches_loader_version_to_loader_upgrade(client, tmp_s
     assert response.get_json()["kind"] == "loader_upgrade"
     assert complete.wait(timeout=2)
     assert called == [(server["id"], "21.1.200")]
+
+
+def test_fabric_loader_builds_are_found_under_the_nested_meta_shape(tmp_path):
+    from unittest.mock import MagicMock
+
+    from backend.server import upgrade
+    from backend.server.installer.fabric import FabricInstaller
+
+    installer = FabricInstaller(tmp_path)
+    response = MagicMock()
+    # Fabric Meta's /versions/loader/<mc> nests each build under "loader".
+    response.json.return_value = [
+        {"loader": {"version": "0.16.10", "stable": True}, "intermediary": {}},
+        {"loader": {"version": "0.16.9", "stable": True}, "intermediary": {}},
+    ]
+    installer.session = MagicMock(get=MagicMock(return_value=response))
+
+    assert upgrade.loader_build_available(installer, "1.21.4", "0.16.9")
+    assert installer._get_latest_loader_version("1.21.4") == "0.16.10"

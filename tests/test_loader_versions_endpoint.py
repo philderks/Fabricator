@@ -20,7 +20,7 @@ def test_game_versions_dispatch_to_fabric(client):
 
 
 def test_loader_versions_dispatch_to_fabric(client):
-    fake = [{"loader": {"version": "0.16.0", "stable": True}}]
+    fake = [{"version": "0.16.0", "stable": True}]
     with patch(
         "backend.server.installer.fabric.FabricInstaller.get_available_versions",
         return_value=fake,
