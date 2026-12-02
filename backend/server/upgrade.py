@@ -1,7 +1,9 @@
 """Safe, first-stage Minecraft server upgrades.
 
 This stage supports the jar-only server types whose upgrade layout is stable:
-Vanilla and Paper. It deliberately refuses modded loaders. An upgrade always
+Vanilla, Paper, Folia, Purpur and Pufferfish. It deliberately refuses
+Minecraft version changes on modded loaders; those only swap their loader
+build (see :func:`upgrade_loader`). An upgrade always
 creates an ad-hoc full-server snapshot before stopping the server or replacing
 ``server.jar``; restoring that snapshot is the recovery path if Minecraft's
 world migration is not acceptable.
@@ -19,7 +21,7 @@ from backend.server.installer import get_installer_for
 from backend.server.locks import get_server_lock
 from backend.server.registry import get_server_process_registry
 
-_SUPPORTED_LOADERS = frozenset({"vanilla", "paper"})
+_SUPPORTED_LOADERS = frozenset({"vanilla", "paper", "folia", "purpur", "pufferfish"})
 # Loaders whose build can be swapped under an unchanged Minecraft version (#104).
 _LOADER_BUILD_LOADERS = frozenset({"fabric", "quilt", "forge", "neoforge"})
 
@@ -105,7 +107,8 @@ def validate_upgrade(server: Dict[str, Any], target_version: object) -> str:
     loader = str(server.get("loader") or "").strip().lower()
     if loader not in _SUPPORTED_LOADERS:
         raise UpgradeError(
-            "The first upgrade stage only supports vanilla and Paper servers."
+            "Minecraft version upgrades are only supported for Vanilla, Paper, "
+            "Folia, Purpur and Pufferfish servers."
         )
 
     current_version = str(server.get("version") or "").strip()
@@ -178,7 +181,7 @@ def upgrade_server(
 
         try:
             # Do not call install_with_config: it regenerates server.properties
-            # and would overwrite user-edited settings. Vanilla/Paper install()
+            # and would overwrite user-edited settings. The jar-only install()
             # only replaces server.jar and refreshes the EULA.
             result = installer.install(target, progress_callback=_installer_progress)
             if not result.success:

@@ -2105,11 +2105,11 @@ def install_server(server_id, server):
 @server_bp.route('/servers/<server_id>/upgrade', methods=['POST'])
 @require_server
 def upgrade_server(server_id, server):
-    """Queue a safe Vanilla/Paper release upgrade, or a loader-build swap.
+    """Queue a safe jar-only release upgrade, or a loader-build swap.
 
     A body with ``loader_version`` swaps the build of a modded loader under an
     unchanged Minecraft version (#104); one with ``version`` upgrades
-    Vanilla/Paper. The worker makes a mandatory full-server snapshot before
+    Vanilla, Paper, Folia, Purpur or Pufferfish. The worker makes a mandatory full-server snapshot before
     stopping the JVM or replacing its jar. It shares the established
     install-progress protocol so callers can use the existing polling endpoint
     while the migration runs.

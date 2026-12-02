@@ -7,8 +7,9 @@ import Panel from '../../components/ui/Panel.vue'
 import ToggleRow from '../../components/ui/ToggleRow.vue'
 import { useServerStore } from '../../stores/server'
 import { useAuthStore } from '../../stores/auth'
-import { deleteServerIcon, getInstalledJava, getJavaStatus, getJvmPresets, getLoaderGameVersions, getServerInstallProgress, saveJvmPresets, setServerIcon, upgradeServer } from '../../api/servers'
+import { deleteServerIcon, getInstalledJava, getJavaStatus, getJvmPresets, getLoaderGameVersions, getLoaderVersions, getServerInstallProgress, saveJvmPresets, setServerIcon, upgradeLoader, upgradeServer } from '../../api/servers'
 import { useToast } from '../../composables/useToast'
+import { isNewerLoaderBuild, isNewerMinecraftRelease } from '../../utils/upgradeVersions'
 import { t } from '../../i18n'
 import { BUILTIN_JVM_PRESETS } from '../../utils/jvmPresets'
 
@@ -47,38 +48,38 @@ function removeIcon() {
   changeIcon(() => deleteServerIcon(store.currentServerId), 'properties.icon.removed')
 }
 
-// First-stage migrations are deliberately limited to jar-only server types.
-// Fabric/Forge/NeoForge need per-mod compatibility resolution before they can
-// be safely offered here.
-const canUpgrade = computed(() => ['vanilla', 'paper'].includes(store.server?.loader))
+// Minecraft version upgrades are limited to jar-only server types. Modded
+// loaders need per-mod compatibility resolution before that is safe, so they
+// only get a loader-build update under the same Minecraft version (#104).
+const JAR_UPGRADE_LOADERS = ['vanilla', 'paper', 'folia', 'purpur', 'pufferfish']
+const LOADER_BUILD_LOADERS = ['fabric', 'quilt', 'forge', 'neoforge']
+const isLoaderUpgrade = computed(() => LOADER_BUILD_LOADERS.includes(store.server?.loader))
+const canUpgrade = computed(() => isLoaderUpgrade.value || JAR_UPGRADE_LOADERS.includes(store.server?.loader))
+const upgradeKey = computed(() => (isLoaderUpgrade.value ? 'properties.upgrade.loader' : 'properties.upgrade'))
+const currentUpgradeVersion = computed(() =>
+  isLoaderUpgrade.value ? store.server?.loaderVersion : store.server?.version
+)
 const upgradeVersions = ref([])
 const targetUpgradeVersion = ref('')
 const upgradeStarting = ref(false)
 const upgradePhase = ref('')
 
-// Mirrors the backend's upgrade ordering: a numbered release in either naming
-// scheme ('1.21.4' or the year-based '26.3') parses to a major/minor/patch
-// triple, so the schemes order against each other for free — every 26.x
-// release sorts above every 1.x one. Anything not a bare numeric release
-// (snapshots, '-rc' builds) yields null and is never offered as a target.
-function parseMinecraftRelease(version) {
-  const match = /^(\d+)\.(\d+)(?:\.(\d+))?$/.exec(String(version ?? '').trim())
-  if (!match) return null
-  return [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)]
-}
-
-function isNewerMinecraftRelease(candidate, current) {
-  const a = parseMinecraftRelease(candidate)
-  const b = parseMinecraftRelease(current)
-  if (!a || !b) return false
-  for (let i = 0; i < a.length; i += 1) {
-    if (a[i] !== b[i]) return a[i] > b[i]
-  }
-  return false
-}
-
 async function loadUpgradeVersions() {
   if (!canUpgrade.value) return
+  if (isLoaderUpgrade.value) {
+    try {
+      // Kept in the loader's own preference order (Forge recommended,
+      // NeoForge stable first), so the default target is its preferred build.
+      const builds = await getLoaderVersions(store.server.loader, store.server.version)
+      upgradeVersions.value = (builds || [])
+        .map((entry) => entry.version)
+        .filter((version) => isNewerLoaderBuild(version, store.server.loaderVersion))
+      targetUpgradeVersion.value = upgradeVersions.value[0] || ''
+    } catch {
+      upgradeVersions.value = []
+    }
+    return
+  }
   try {
     const versions = await getLoaderGameVersions(store.server.loader)
     const current = store.server.version
@@ -102,13 +103,13 @@ async function startUpgrade() {
   const target = targetUpgradeVersion.value
   if (!target || !store.server?.id) return
   const confirmed = window.confirm(
-    t('properties.upgrade.confirm', { name: store.server.name, from: store.server.version, to: target })
+    t(`${upgradeKey.value}.confirm`, { name: store.server.name, from: currentUpgradeVersion.value, to: target })
   )
   if (!confirmed) return
   upgradeStarting.value = true
   upgradePhase.value = 'starting'
   try {
-    await upgradeServer(store.server.id, target)
+    await (isLoaderUpgrade.value ? upgradeLoader : upgradeServer)(store.server.id, target)
     toast.info(t('properties.upgrade.started'))
     let progress
     do {
@@ -119,6 +120,7 @@ async function startUpgrade() {
 
     if (progress?.phase === 'done') {
       await store.loadServer({ silent: true })
+      await loadUpgradeVersions()
       toast.success(t('properties.upgrade.done', { version: target }))
     } else {
       toast.error(progress?.error || t('properties.upgrade.failed'))
@@ -421,11 +423,11 @@ const onReset = () => {
       {{ $t('properties.guard') }}
     </div>
 
-    <Panel v-if="canUpgrade && !auth.managed" :title="$t('properties.upgrade.title')">
+    <Panel v-if="canUpgrade && !auth.managed" :title="$t(`${upgradeKey}.title`)">
       <div class="settings-page__mode">
         <div>
-          <p class="settings-page__mode-label">{{ $t('properties.upgrade.current', { version: store.server?.version }) }}</p>
-          <p class="settings-page__mode-description">{{ $t('properties.upgrade.description') }}</p>
+          <p class="settings-page__mode-label">{{ $t(`${upgradeKey}.current`, { version: currentUpgradeVersion || '?' }) }}</p>
+          <p class="settings-page__mode-description">{{ $t(`${upgradeKey}.description`) }}</p>
           <p v-if="upgradeStarting" class="settings-page__upgrade-progress">{{ $t('properties.upgrade.working', { phase: upgradePhase.replaceAll('_', ' ') }) }}</p>
         </div>
         <div class="settings-page__upgrade-actions">
@@ -433,7 +435,7 @@ const onReset = () => {
             v-model="targetUpgradeVersion"
             class="settings-page__input"
             :disabled="upgradeStarting || !upgradeVersions.length"
-            :aria-label="$t('properties.upgrade.targetLabel')"
+            :aria-label="$t(`${upgradeKey}.targetLabel`)"
           >
             <option v-for="version in upgradeVersions" :key="version" :value="version">{{ version }}</option>
           </select>
@@ -443,7 +445,7 @@ const onReset = () => {
             :disabled="!targetUpgradeVersion"
             @click="startUpgrade"
           >
-            {{ $t('properties.upgrade.submit') }}
+            {{ $t(`${upgradeKey}.submit`) }}
           </AppButton>
         </div>
       </div>
