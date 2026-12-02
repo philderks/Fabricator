@@ -1,13 +1,14 @@
 <script setup>
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import AppButton from '../../components/ui/AppButton.vue'
+import ConfirmModal from '../../components/modals/ConfirmModal.vue'
 import FormField from '../../components/ui/FormField.vue'
 import MotdEditor from '../../components/ui/MotdEditor.vue'
 import Panel from '../../components/ui/Panel.vue'
 import ToggleRow from '../../components/ui/ToggleRow.vue'
 import { useServerStore } from '../../stores/server'
 import { useAuthStore } from '../../stores/auth'
-import { deleteServerIcon, getInstalledJava, getJavaStatus, getJvmPresets, getLoaderGameVersions, getLoaderVersions, getServerInstallProgress, saveJvmPresets, setServerIcon, upgradeLoader, upgradeServer } from '../../api/servers'
+import { deleteServerIcon, getInstalledJava, getJavaStatus, getJvmPresets, getLoaderGameVersions, getLoaderVersions, getServerInstallProgress, getUpgradePreflight, saveJvmPresets, setServerIcon, upgradeLoader, upgradeServer } from '../../api/servers'
 import { useToast } from '../../composables/useToast'
 import { isNewerLoaderBuild, isNewerMinecraftRelease } from '../../utils/upgradeVersions'
 import { t } from '../../i18n'
@@ -48,79 +49,142 @@ function removeIcon() {
   changeIcon(() => deleteServerIcon(store.currentServerId), 'properties.icon.removed')
 }
 
-// Minecraft version upgrades are limited to jar-only server types. Modded
-// loaders need per-mod compatibility resolution before that is safe, so they
-// only get a loader-build update under the same Minecraft version (#104).
+// Jar-only types upgrade by swapping server.jar. Modded servers move their
+// mods too, after a mod check the user confirms; servers from a modpack are
+// left to the modpack version switch. Every modded server can also update
+// its loader build under the same Minecraft version (#104).
 const JAR_UPGRADE_LOADERS = ['vanilla', 'paper', 'folia', 'purpur', 'pufferfish']
-const LOADER_BUILD_LOADERS = ['fabric', 'quilt', 'forge', 'neoforge']
-const isLoaderUpgrade = computed(() => LOADER_BUILD_LOADERS.includes(store.server?.loader))
-const canUpgrade = computed(() => isLoaderUpgrade.value || JAR_UPGRADE_LOADERS.includes(store.server?.loader))
-const upgradeKey = computed(() => (isLoaderUpgrade.value ? 'properties.upgrade.loader' : 'properties.upgrade'))
-const currentUpgradeVersion = computed(() =>
-  isLoaderUpgrade.value ? store.server?.loaderVersion : store.server?.version
-)
-const upgradeVersions = ref([])
-const targetUpgradeVersion = ref('')
-const upgradeStarting = ref(false)
-const upgradePhase = ref('')
+const MODDED_LOADERS = ['fabric', 'quilt', 'forge', 'neoforge']
+const isModded = computed(() => MODDED_LOADERS.includes(store.server?.loader))
 
-async function loadUpgradeVersions() {
-  if (!canUpgrade.value) return
-  if (isLoaderUpgrade.value) {
-    try {
+function createUpgrade(kind) {
+  const isLoader = kind === 'loader'
+  const key = isLoader ? 'properties.upgrade.loader' : 'properties.upgrade'
+  return reactive({
+    kind,
+    key,
+    versions: [],
+    target: '',
+    starting: false,
+    phase: '',
+    current: computed(() => (isLoader ? store.server?.loaderVersion : store.server?.version)),
+    descriptionKey: computed(() =>
+      !isLoader && isModded.value ? 'properties.upgrade.modded.description' : `${key}.description`
+    )
+  })
+}
+
+const minecraftUpgrade = createUpgrade('minecraft')
+const loaderUpgrade = createUpgrade('loader')
+const upgradePanels = computed(() => {
+  const loader = store.server?.loader
+  if (auth.managed) return []
+  if (JAR_UPGRADE_LOADERS.includes(loader)) return [minecraftUpgrade]
+  if (!MODDED_LOADERS.includes(loader)) return []
+  return store.server?.modpack ? [loaderUpgrade] : [minecraftUpgrade, loaderUpgrade]
+})
+
+async function loadUpgradeVersions(upgrade) {
+  try {
+    if (upgrade.kind === 'loader') {
       // Kept in the loader's own preference order (Forge recommended,
       // NeoForge stable first), so the default target is its preferred build.
       const builds = await getLoaderVersions(store.server.loader, store.server.version)
-      upgradeVersions.value = (builds || [])
+      upgrade.versions = (builds || [])
         .map((entry) => entry.version)
         .filter((version) => isNewerLoaderBuild(version, store.server.loaderVersion))
-      targetUpgradeVersion.value = upgradeVersions.value[0] || ''
-    } catch {
-      upgradeVersions.value = []
+    } else {
+      const versions = await getLoaderGameVersions(store.server.loader)
+      // Filter on "is a numbered release" rather than the loader's `stable`
+      // flag, so this list mirrors exactly what POST /upgrade accepts.
+      // isNewerMinecraftRelease already rejects anything that is not a bare
+      // numbered release, so snapshots and -rc/-pre builds stay out. The
+      // `stable` flag is not usable here: PaperMC marks every year-based
+      // family non-stable, which would leave a 26.x Paper server with an
+      // empty target list even though the upgrade itself is supported.
+      upgrade.versions = (versions || [])
+        .filter((entry) => isNewerMinecraftRelease(entry.version, store.server.version))
+        .map((entry) => entry.version)
     }
+  } catch {
+    upgrade.versions = []
+  }
+  upgrade.target = upgrade.versions[0] || ''
+}
+
+const loadAllUpgradeVersions = () => Promise.all(upgradePanels.value.map(loadUpgradeVersions))
+
+async function startUpgrade(upgrade) {
+  const target = upgrade.target
+  if (!target || !store.server?.id) return
+  if (upgrade.kind === 'minecraft' && isModded.value) {
+    await checkModdedUpgrade(upgrade, target)
     return
   }
+  const confirmed = window.confirm(
+    t(`${upgrade.key}.confirm`, { name: store.server.name, from: upgrade.current, to: target })
+  )
+  if (!confirmed) return
+  const request = upgrade.kind === 'loader' ? upgradeLoader : upgradeServer
+  await runUpgrade(upgrade, target, () => request(store.server.id, target))
+}
+
+// The mod check shown before a modded Minecraft upgrade: { upgrade, target, report }.
+const moddedPreflight = ref(null)
+
+async function checkModdedUpgrade(upgrade, target) {
+  upgrade.starting = true
+  upgrade.phase = 'checking_mods'
   try {
-    const versions = await getLoaderGameVersions(store.server.loader)
-    const current = store.server.version
-    // Filter on "is a numbered release" rather than the loader's `stable`
-    // flag, so this list mirrors exactly what POST /upgrade accepts.
-    // isNewerMinecraftRelease already rejects anything that is not a bare
-    // numbered release, so snapshots and -rc/-pre builds stay out. The
-    // `stable` flag is not usable here: PaperMC marks every year-based
-    // family non-stable, which would leave a 26.x Paper server with an
-    // empty target list even though the upgrade itself is supported.
-    upgradeVersions.value = (versions || [])
-      .filter((entry) => isNewerMinecraftRelease(entry.version, current))
-      .map((entry) => entry.version)
-    targetUpgradeVersion.value = upgradeVersions.value[0] || ''
-  } catch {
-    upgradeVersions.value = []
+    moddedPreflight.value = { upgrade, target, report: await getUpgradePreflight(store.server.id, target) }
+  } catch (error) {
+    toast.error(error?.message || t('properties.upgrade.startFailed'))
+  } finally {
+    upgrade.starting = false
+    upgrade.phase = ''
   }
 }
 
-async function startUpgrade() {
-  const target = targetUpgradeVersion.value
-  if (!target || !store.server?.id) return
-  const confirmed = window.confirm(
-    t(`${upgradeKey.value}.confirm`, { name: store.server.name, from: currentUpgradeVersion.value, to: target })
-  )
-  if (!confirmed) return
-  upgradeStarting.value = true
-  upgradePhase.value = 'starting'
+const preflightGroups = computed(() => {
+  const mods = moddedPreflight.value?.report?.mods
+  if (!mods) return []
+  const version = moddedPreflight.value.target
+  const group = (key, items, extra = {}) => ({
+    key,
+    label: t(`properties.upgrade.modded.${key}`, { n: items.length, version, ...extra }, items.length),
+    items
+  })
+  return [
+    group('disabled', mods.toDisable),
+    group('updates', mods.updates.map((u) => `${u.filename} → ${u.versionNumber}`)),
+    group('dependencies', mods.dependencies.map((d) => d.title)),
+    group('compatible', mods.compatible)
+  ].filter((g) => g.items.length)
+})
+
+function confirmModdedUpgrade() {
+  const { upgrade, target, report } = moddedPreflight.value
+  moddedPreflight.value = null
+  runUpgrade(upgrade, target, () => upgradeServer(store.server.id, target, report.mods.toDisable))
+}
+
+async function runUpgrade(upgrade, target, request) {
+  upgrade.starting = true
+  upgrade.phase = 'starting'
   try {
-    await (isLoaderUpgrade.value ? upgradeLoader : upgradeServer)(store.server.id, target)
+    await request()
     toast.info(t('properties.upgrade.started'))
     let progress
     do {
       progress = await getServerInstallProgress(store.server.id)
-      upgradePhase.value = progress?.phase || 'working'
+      upgrade.phase = progress?.phase || 'working'
       if (progress?.active) await new Promise((resolve) => setTimeout(resolve, 1000))
     } while (progress?.active)
 
     if (progress?.phase === 'done') {
       await store.loadServer({ silent: true })
-      await loadUpgradeVersions()
+      // A new Minecraft version changes which loader builds exist, too.
+      await loadAllUpgradeVersions()
       toast.success(t('properties.upgrade.done', { version: target }))
     } else {
       toast.error(progress?.error || t('properties.upgrade.failed'))
@@ -128,8 +192,8 @@ async function startUpgrade() {
   } catch (error) {
     toast.error(error?.message || t('properties.upgrade.startFailed'))
   } finally {
-    upgradeStarting.value = false
-    upgradePhase.value = ''
+    upgrade.starting = false
+    upgrade.phase = ''
   }
 }
 
@@ -361,7 +425,7 @@ function deletePreset() {
 
 onMounted(async () => {
   if (auth.managed) return
-  await loadUpgradeVersions()
+  await loadAllUpgradeVersions()
   try {
     const payload = await getInstalledJava()
     installedJava.value = Array.isArray(payload?.managed) ? payload.managed : []
@@ -423,33 +487,55 @@ const onReset = () => {
       {{ $t('properties.guard') }}
     </div>
 
-    <Panel v-if="canUpgrade && !auth.managed" :title="$t(`${upgradeKey}.title`)">
+    <Panel v-for="upgrade in upgradePanels" :key="upgrade.kind" :title="$t(`${upgrade.key}.title`)">
       <div class="settings-page__mode">
         <div>
-          <p class="settings-page__mode-label">{{ $t(`${upgradeKey}.current`, { version: currentUpgradeVersion || '?' }) }}</p>
-          <p class="settings-page__mode-description">{{ $t(`${upgradeKey}.description`) }}</p>
-          <p v-if="upgradeStarting" class="settings-page__upgrade-progress">{{ $t('properties.upgrade.working', { phase: upgradePhase.replaceAll('_', ' ') }) }}</p>
+          <p class="settings-page__mode-label">{{ $t(`${upgrade.key}.current`, { version: upgrade.current || '?' }) }}</p>
+          <p class="settings-page__mode-description">{{ $t(upgrade.descriptionKey) }}</p>
+          <p v-if="upgrade.starting" class="settings-page__upgrade-progress">{{ $t('properties.upgrade.working', { phase: upgrade.phase.replaceAll('_', ' ') }) }}</p>
         </div>
         <div class="settings-page__upgrade-actions">
           <select
-            v-model="targetUpgradeVersion"
+            v-model="upgrade.target"
             class="settings-page__input"
-            :disabled="upgradeStarting || !upgradeVersions.length"
-            :aria-label="$t(`${upgradeKey}.targetLabel`)"
+            :disabled="upgrade.starting || !upgrade.versions.length"
+            :aria-label="$t(`${upgrade.key}.targetLabel`)"
           >
-            <option v-for="version in upgradeVersions" :key="version" :value="version">{{ version }}</option>
+            <option v-for="version in upgrade.versions" :key="version" :value="version">{{ version }}</option>
           </select>
           <AppButton
             variant="warning"
-            :loading="upgradeStarting"
-            :disabled="!targetUpgradeVersion"
-            @click="startUpgrade"
+            :loading="upgrade.starting"
+            :disabled="!upgrade.target"
+            @click="startUpgrade(upgrade)"
           >
-            {{ $t(`${upgradeKey}.submit`) }}
+            {{ $t(`${upgrade.key}.submit`) }}
           </AppButton>
         </div>
       </div>
     </Panel>
+
+    <ConfirmModal
+      :show="!!moddedPreflight"
+      :title="$t('properties.upgrade.modded.title', { version: moddedPreflight?.target })"
+      :message="$t('properties.upgrade.modded.message', { loader: store.server?.loader, build: moddedPreflight?.report?.loader_version })"
+      :description="$t('properties.upgrade.modded.backupNote')"
+      :type="moddedPreflight?.report?.mods?.toDisable?.length ? 'warning' : 'info'"
+      :confirm-text="moddedPreflight?.report?.mods?.toDisable?.length
+        ? $t('properties.upgrade.modded.confirmDisable', moddedPreflight.report.mods.toDisable.length)
+        : $t('properties.upgrade.submit')"
+      @confirm="confirmModdedUpgrade"
+      @cancel="moddedPreflight = null"
+    >
+      <template #extra>
+        <div v-for="group in preflightGroups" :key="group.key" class="settings-page__preflight-group">
+          <p class="settings-page__mode-label">{{ group.label }}</p>
+          <ul class="settings-page__preflight-list">
+            <li v-for="item in group.items" :key="item">{{ item }}</li>
+          </ul>
+        </div>
+      </template>
+    </ConfirmModal>
 
     <Panel :title="$t('properties.mode.title')">
       <div class="settings-page__mode">
@@ -1662,6 +1748,21 @@ const onReset = () => {
 .settings-page__upgrade-actions .settings-page__input {
   width: auto;
   min-width: 104px;
+}
+
+.settings-page__preflight-group {
+  text-align: left;
+  margin-top: var(--space-3);
+}
+
+.settings-page__preflight-list {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+  max-height: 160px;
+  overflow-y: auto;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
 }
 
 /* 64px, the size Minecraft renders it at, with pixelated scaling so what you

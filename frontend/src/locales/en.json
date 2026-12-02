@@ -1293,6 +1293,17 @@
         "description": "Fabricator creates a full backup, stops the server, and installs the selected loader build for the same Minecraft version. Your mods are left as they are.",
         "submit": "Update loader",
         "confirm": "Create a full backup and update the loader of {name} from {from} to {to}? Restore the new backup if you need to go back."
+      },
+      "modded": {
+        "description": "Fabricator checks every mod on Modrinth first and shows you what will change. Then it creates a full backup, installs the loader for the new version and updates your mods. If anything fails, the backup is restored automatically.",
+        "title": "Upgrade to Minecraft {version}?",
+        "message": "Fabricator will install {loader} {build} and move your mods to the new version.",
+        "backupNote": "A full backup is created first. Downgrades are not supported; restore that backup if you need to go back.",
+        "disabled": "{n} mod has no release for {version} and will be disabled | {n} mods have no release for {version} and will be disabled",
+        "updates": "{n} mod will be updated | {n} mods will be updated",
+        "dependencies": "{n} new dependency will be installed | {n} new dependencies will be installed",
+        "compatible": "{n} mod already works on {version} | {n} mods already work on {version}",
+        "confirmDisable": "Disable {n} mod and upgrade | Disable {n} mods and upgrade"
       }
     },
     "mode": {

@@ -1,5 +1,5 @@
 """Server management routes and blueprints."""
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import Optional
 import io
@@ -2107,14 +2107,16 @@ def install_server(server_id, server):
 @server_bp.route('/servers/<server_id>/upgrade', methods=['POST'])
 @require_server
 def upgrade_server(server_id, server):
-    """Queue a safe jar-only release upgrade, or a loader-build swap.
+    """Queue a Minecraft version upgrade, or a loader-build swap.
 
     A body with ``loader_version`` swaps the build of a modded loader under an
-    unchanged Minecraft version (#104); one with ``version`` upgrades
-    Vanilla, Paper, Folia, Purpur or Pufferfish. The worker makes a mandatory full-server snapshot before
-    stopping the JVM or replacing its jar. It shares the established
-    install-progress protocol so callers can use the existing polling endpoint
-    while the migration runs.
+    unchanged Minecraft version (#104). One with ``version`` upgrades the
+    Minecraft version; on a modded server that moves its mods too, and
+    ``acknowledge_disabled`` lists the jars the user agreed to disable (from
+    the preflight below). The worker makes a mandatory full-server snapshot
+    before stopping the JVM. It shares the established install-progress
+    protocol so callers can use the existing polling endpoint while the
+    migration runs.
     """
     payload = request.get_json(silent=True) or {}
     if not isinstance(payload, dict):
@@ -2124,7 +2126,11 @@ def upgrade_server(server_id, server):
         validate, target_key = upgrade_service.validate_loader_upgrade, 'loader_version'
         from_value = server.get('loaderVersion')
     else:
-        kind, run = 'upgrade', upgrade_service.upgrade_server
+        acknowledged = payload.get('acknowledge_disabled') or []
+        if not isinstance(acknowledged, list) or not all(isinstance(n, str) for n in acknowledged):
+            return jsonify({'error': 'acknowledge_disabled must be a list of filenames'}), 400
+        kind = 'upgrade'
+        run = partial(upgrade_service.upgrade_server, acknowledged=acknowledged)
         validate, target_key = upgrade_service.validate_upgrade, 'version'
         from_value = server.get('version')
     try:
@@ -2174,6 +2180,21 @@ def upgrade_server(server_id, server):
         'active': install_progress.is_active(server_id),
         **install_progress.get(server_id),
     }), 202
+
+
+@server_bp.route('/servers/<server_id>/upgrade/preflight', methods=['GET'])
+@require_server
+def preflight_upgrade(server_id, server):
+    """What a modded Minecraft upgrade would do to the mods. Changes nothing.
+
+    Network-bound (two Modrinth bulk lookups plus the loader's version list),
+    so the UI calls it once when the user starts the upgrade.
+    """
+    try:
+        report = upgrade_service.preflight_modded_upgrade(server, request.args.get('version'))
+    except upgrade_service.UpgradeError as exc:
+        return jsonify({'error': str(exc)}), 400
+    return jsonify(report)
 
 
 @server_bp.route('/servers/<server_id>/install/progress', methods=['GET'])
