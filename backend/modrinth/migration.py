@@ -239,7 +239,8 @@ def apply_mod_swap(plan: ModMigrationPlan, mods_path: Path, staged: Dict[str, An
             renamed[name] = name + DISABLED_SUFFIX
     for old_name in staged["updates"]:
         (mods_path / old_name).unlink(missing_ok=True)
-    for path in list(staged["updates"].values()) + [p for _, _, p in staged["dependencies"]]:
+    # dict.fromkeys: two identical old jars share one staged file; move it once.
+    for path in dict.fromkeys([*staged["updates"].values(), *(p for _, _, p in staged["dependencies"])]):
         shutil.move(str(path), str(mods_path / path.name))
     return renamed
 

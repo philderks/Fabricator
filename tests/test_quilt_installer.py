@@ -6,6 +6,12 @@ from unittest.mock import MagicMock
 import pytest
 
 
+def test_quilt_accepts_fabric_tagged_mods(tmp_path):
+    from backend.server.installer.quilt import QuiltInstaller
+
+    assert QuiltInstaller(tmp_path).modrinth_loader_facets == ["quilt", "fabric"]
+
+
 @pytest.fixture
 def fake_game_versions():
     """A representative slice of the Quilt /v3/versions/game response."""

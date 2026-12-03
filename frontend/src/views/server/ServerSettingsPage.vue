@@ -155,7 +155,8 @@ const preflightGroups = computed(() => {
     items
   })
   return [
-    group('disabled', mods.toDisable),
+    group('noBuild', mods.noBuild),
+    group('unknown', mods.unknown),
     group('updates', mods.updates.map((u) => `${u.filename} → ${u.versionNumber}`)),
     group('dependencies', mods.dependencies.map((d) => d.title)),
     group('compatible', mods.compatible)

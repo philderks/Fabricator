@@ -56,6 +56,12 @@ class QuiltInstaller(InstallerBase):
         return "quilt"
 
     @property
+    def modrinth_loader_facets(self) -> List[str]:
+        # Quilt runs Fabric mods, and most are tagged only "fabric" on Modrinth
+        # (fabric-api, sodium, ferritecore have no "quilt" releases at all).
+        return ["quilt", "fabric"]
+
+    @property
     def requires_java_for_install(self) -> bool:
         return True
 

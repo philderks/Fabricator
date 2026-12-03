@@ -116,6 +116,22 @@ def test_stage_and_swap_replace_disable_and_add(mods, tmp_path, tmp_servers_root
     assert manifest["dep-1.0.jar"]["title"] == "Dep Lib"
 
 
+def test_two_copies_of_one_jar_are_replaced_by_one_new_jar(mods, tmp_path):
+    mods_path, hashes = mods
+    (mods_path / "a-copy.jar").write_bytes((mods_path / "a.jar").read_bytes())
+    client = _Client(hashes)
+    plan = migration.plan_mod_migration(client, mods_path, ["fabric"], "1.21.4")
+    staging = tmp_path / "staging"
+    staging.mkdir()
+
+    staged = migration.stage_downloads(client, plan, ["fabric"], staging)
+    migration.apply_mod_swap(plan, mods_path, staged)
+
+    names = sorted(p.name for p in mods_path.iterdir())
+    assert "a.jar" not in names and "a-copy.jar" not in names
+    assert names.count("a-2.0.jar") == 1
+
+
 def test_a_dependency_without_a_build_fails_before_any_download(mods, tmp_path):
     mods_path, hashes = mods
     client = _Client(hashes, dep_build=False)
