@@ -112,11 +112,15 @@ class QuiltInstaller(InstallerBase):
             version = loader.get("version")
             if not version:
                 continue
+            stable = "-" not in version  # e.g. 0.20.0-beta.9
             out.append({
                 "version": version,
-                "stable": True,
-                "type": "release",
+                "stable": stable,
+                "type": "release" if stable else "beta",
             })
+        # Quilt Meta lists builds in no useful order (0.20 betas before 0.30.2),
+        # so sort like NeoForge: stable first, then newest first.
+        out.sort(key=lambda v: (not v["stable"], [-int(n) for n in re.findall(r"\d+", v["version"])]))
         return out
 
     # ---------- Install ----------
@@ -289,11 +293,12 @@ class QuiltInstaller(InstallerBase):
         installer_cmd = [
             java_cmd, "-jar", str(installer_jar),
             "install", "server", mc_version,
-            "--download-server",
-            f"--install-dir={install_dir}",
         ]
         if loader_version is not None:
-            installer_cmd.append(f"--loader-version={loader_version}")
+            # Positional: the installer has no --loader-version option, and on
+            # an unknown option it prints its help and still exits 0.
+            installer_cmd.append(loader_version)
+        installer_cmd += ["--download-server", f"--install-dir={install_dir}"]
         try:
             completed = run_subprocess_streaming(
                 installer_cmd,
