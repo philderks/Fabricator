@@ -37,6 +37,7 @@
 | 💾 | **Backups & restore**: manual and scheduled snapshots, restore from any backup | ✅ Available |
 | ⏰ | **Scheduled commands**: run console commands and server actions on a schedule | ✅ Available |
 | 🔄 | **One-click server upgrades**: Vanilla, Paper, Folia, Purpur and Pufferfish, with an automatic snapshot first | ✅ Available |
+| 🧩 | **Modded Minecraft upgrades**: Fabric, Quilt, Forge and NeoForge servers move to a new version with their mods, after a Modrinth check of every mod; restores the snapshot automatically if anything fails | ✅ Available |
 | 🔧 | **One-click loader updates**: newer Fabric, Quilt, Forge and NeoForge builds for the same Minecraft version, with an automatic snapshot first | ✅ Available |
 | 🌍 | **World import**: upload a world archive and swap it in | ✅ Available |
 | 📂 | **Server import**: adopt an existing server folder into Fabricator | ✅ Available |
@@ -50,7 +51,6 @@
 | ⬆️ | **Self-update**: from the web UI, or via the CLI or install script | ✅ Available |
 | 🤖 | **[MCP server](mcp/README.md)**: manage servers from AI clients | ✅ Available |
 | ⌨️ | **CLI**: expanded server and mod management commands | 📋 Planned |
-| 🔄 | **Minecraft version upgrades for modded loaders** (Fabric, Quilt, NeoForge, Forge) | 📋 Planned |
 | 📊 | **Metrics tab**: CPU, RAM, and usage over time | 📋 Planned |
 | 🔐 | **User roles and permissions** | 📋 Planned |
 | ✏️ | **Advanced editor & archived logs** | 📋 Planned |
