@@ -216,8 +216,20 @@ export async function getServerInstallProgress(serverId) {
  * `version` must be newer than the current one. Poll the returned job through
  * getServerInstallProgress().
  */
-export async function upgradeServer(serverId, version) {
-  return post(`/api/servers/${encodeURIComponent(serverId)}/upgrade`, { version })
+export async function upgradeServer(serverId, version, acknowledgeDisabled) {
+  return post(`/api/servers/${encodeURIComponent(serverId)}/upgrade`, {
+    version,
+    acknowledge_disabled: acknowledgeDisabled
+  })
+}
+
+/**
+ * What a modded server's Minecraft upgrade to `version` would do to its mods
+ * (updated, already compatible, disabled, new dependencies). Read-only; the
+ * `mods.toDisable` list goes back to upgradeServer() once the user confirms.
+ */
+export async function getUpgradePreflight(serverId, version) {
+  return get(`/api/servers/${encodeURIComponent(serverId)}/upgrade/preflight`, { version })
 }
 
 /**

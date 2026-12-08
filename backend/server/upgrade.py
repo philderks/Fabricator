@@ -1,23 +1,32 @@
-"""Safe, first-stage Minecraft server upgrades.
+"""Safe Minecraft server upgrades.
 
-This stage supports the jar-only server types whose upgrade layout is stable:
-Vanilla, Paper, Folia, Purpur and Pufferfish. It deliberately refuses
-Minecraft version changes on modded loaders; those only swap their loader
-build (see :func:`upgrade_loader`). An upgrade always
-creates an ad-hoc full-server snapshot before stopping the server or replacing
-``server.jar``; restoring that snapshot is the recovery path if Minecraft's
-world migration is not acceptable.
+Jar-only server types (Vanilla, Paper, Folia, Purpur, Pufferfish) upgrade by
+replacing ``server.jar`` (:func:`upgrade_server`). Modded servers (Fabric,
+Quilt, Forge, NeoForge) either swap their loader build under the same
+Minecraft version (:func:`upgrade_loader`) or move to a new Minecraft version
+together with their mods (:func:`upgrade_modded_server`). Servers installed
+from a modpack are left to the modpack version switch.
+
+Every upgrade creates an ad-hoc full-server snapshot before stopping the
+server; restoring it is the recovery path if Minecraft's world migration is
+not acceptable.
 """
 from __future__ import annotations
 
 import re
 import shutil
+import tempfile
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Iterable, Optional
 
+from backend.backups import restore as restore_service
 from backend.backups import service as backup_service
+from backend.modrinth import migration
+from backend.modrinth.client import ModrinthApiError, ModrinthClient
+from backend.server import java_manager
 from backend.server import storage as server_storage
 from backend.server.installer import get_installer_for
+from backend.server.java_compat import max_java_for, skip_java_enforcement
 from backend.server.locks import get_server_lock
 from backend.server.registry import get_server_process_registry
 
@@ -105,10 +114,15 @@ def _release_version_key(version: object) -> tuple[int, int, int]:
 def validate_upgrade(server: Dict[str, Any], target_version: object) -> str:
     """Validate the non-destructive prerequisites for an upgrade request."""
     loader = str(server.get("loader") or "").strip().lower()
-    if loader not in _SUPPORTED_LOADERS:
+    if loader in _LOADER_BUILD_LOADERS:
+        if server.get("modpack"):
+            raise UpgradeError(
+                "This server was installed from a modpack. Switch to a modpack "
+                "version for the new Minecraft release instead."
+            )
+    elif loader not in _SUPPORTED_LOADERS:
         raise UpgradeError(
-            "Minecraft version upgrades are only supported for Vanilla, Paper, "
-            "Folia, Purpur and Pufferfish servers."
+            "Minecraft version upgrades are not supported for this server type."
         )
 
     current_version = str(server.get("version") or "").strip()
@@ -127,9 +141,13 @@ def upgrade_server(
     server_id: str,
     target_version: object,
     *,
+    acknowledged: Iterable[str] = (),
     progress_callback: Optional[ProgressCallback] = None,
 ) -> Dict[str, Any]:
     """Back up, stop, replace the server jar, then persist the new version.
+
+    Modded servers go to :func:`upgrade_modded_server`, which also moves their
+    mods; ``acknowledged`` only applies there.
 
     The function is synchronous so an async route can own the worker lifecycle.
     It holds the existing per-server RLock across the complete operation; the
@@ -139,6 +157,10 @@ def upgrade_server(
     if not server:
         raise UpgradeError("Server not found")
     target = validate_upgrade(server, target_version)
+    if _is_modded(server):
+        return upgrade_modded_server(
+            server_id, target, acknowledged=acknowledged, progress_callback=progress_callback,
+        )
     previous_version = str(server["version"])
 
     lock = get_server_lock(server_id)
@@ -149,6 +171,8 @@ def upgrade_server(
         if not server:
             raise UpgradeError("Server not found")
         target = validate_upgrade(server, target)
+        if _is_modded(server):  # a settings edit changed the loader meanwhile
+            raise UpgradeError("The server's loader changed; start the upgrade again")
         previous_version = str(server["version"])
 
         registry = get_server_process_registry()
@@ -325,3 +349,196 @@ def upgrade_loader(
             "to_loader_version": target,
             "snapshot_id": snapshot.get("id"),
         }
+
+
+def _is_modded(server: Dict[str, Any]) -> bool:
+    return str(server.get("loader") or "").strip().lower() in _LOADER_BUILD_LOADERS
+
+
+def preferred_loader_build(installer: Any, mc_version: str) -> Optional[str]:
+    """The loader build to install for ``mc_version``, or None if there is none.
+
+    Takes the loader's own preference order (Forge recommended first, NeoForge
+    stable first, Fabric and Quilt newest first), skipping pre-releases while
+    a release exists: Quilt flags its betas stable, so the ``-`` suffix is the
+    only reliable marker.
+    """
+    builds = [
+        b for b in (installer.get_available_versions(mc_version) or [])
+        if isinstance(b, dict) and b.get("version")
+    ]
+    releases = [b for b in builds if b.get("stable") and "-" not in str(b["version"])]
+    pick = (releases or builds or [None])[0]
+    return str(pick["version"]) if pick else None
+
+
+def _target_java(server: Dict[str, Any], mc_version: str) -> Dict[str, Any]:
+    """The Java a server on ``mc_version`` would launch with.
+
+    Not ``registry.get_java_runtime``: that resolves for the server's current
+    version, and Minecraft 1.20.5+ needs a newer Java than 1.20.4 did.
+    """
+    required = java_manager.required_java_for(mc_version)
+    if server.get("javaPath"):
+        # The user's override wins at launch too, so it is used as-is.
+        return {"required": required, "exec": str(server["javaPath"])}
+    maximum = max_java_for(mc_version, server.get("loader"))
+    return {"required": required, "exec": java_manager.find_compatible_java(required, maximum)}
+
+
+def _modded_context(server: Dict[str, Any], target: str) -> Dict[str, Any]:
+    """Resolve the loader build, Java and mod plan for ``target``; UpgradeError if blocked."""
+    loader = str(server["loader"]).strip().lower()
+    registry = get_server_process_registry()
+    installer = get_installer_for(loader, registry.resolve_install_path(server))
+    if installer is None:  # defensive; validate_upgrade already gates it
+        raise UpgradeError("No installer is available for this server")
+    try:
+        build = preferred_loader_build(installer, target)
+    except Exception as exc:  # noqa: BLE001 - network/metadata failure
+        raise UpgradeError(f"Could not list {loader} versions: {exc}") from exc
+    if not build:
+        raise UpgradeError(f"{loader} has no build for Minecraft {target} yet")
+
+    java = _target_java(server, target)
+    if installer.requires_java_for_install and not java["exec"] and not skip_java_enforcement():
+        raise UpgradeError(
+            f"Minecraft {target} needs Java {java['required']}, which is not "
+            "installed. Install it first, then start the upgrade again."
+        )
+
+    try:
+        mods_path = Path(registry.resolve_mods_path(server))
+    except ValueError as exc:
+        raise UpgradeError(str(exc)) from exc
+    facets = installer.modrinth_loader_facets or [loader]
+    client = ModrinthClient()
+    try:
+        plan = migration.plan_mod_migration(client, mods_path, facets, target)
+    except ModrinthApiError as exc:
+        raise UpgradeError(f"Could not check the mods on Modrinth: {exc}") from exc
+    return {
+        "installer": installer, "build": build, "java": java, "facets": facets,
+        "mods_path": mods_path, "client": client, "plan": plan,
+    }
+
+
+def preflight_modded_upgrade(server: Dict[str, Any], target_version: object) -> Dict[str, Any]:
+    """What a modded upgrade to ``target_version`` would do. Changes nothing."""
+    target = validate_upgrade(server, target_version)
+    if not _is_modded(server):
+        raise UpgradeError("Only modded servers have a mod check before upgrading")
+    ctx = _modded_context(server, target)
+    return {
+        "from_version": server.get("version"),
+        "to_version": target,
+        "loader_version": ctx["build"],
+        "java_required": ctx["java"]["required"],
+        "mods": ctx["plan"].to_dict(),
+    }
+
+
+def _restore_snapshot(snapshot_id: Optional[str], cause: Exception) -> None:
+    """Put the server back as it was; raise UpgradeError if even that fails."""
+    try:
+        restore_service.run_restore(str(snapshot_id), mode="reset")
+    except Exception as exc:  # noqa: BLE001 - surfaced with the original cause
+        raise UpgradeError(
+            f"The upgrade failed ({cause}) and restoring snapshot {snapshot_id} "
+            f"failed too ({exc}). Restore it from the Backups page."
+        ) from exc
+
+
+def upgrade_modded_server(
+    server_id: str,
+    target_version: object,
+    *,
+    acknowledged: Iterable[str] = (),
+    progress_callback: Optional[ProgressCallback] = None,
+) -> Dict[str, Any]:
+    """Move a modded server and its mods to a new Minecraft version.
+
+    New mod jars are downloaded before anything is touched. Then: snapshot,
+    stop, install the loader for ``target_version``, swap the mods, record the
+    new version. Mods without a build for the target are disabled, but only
+    if they are in ``acknowledged`` (the user confirmed the preflight list).
+    Any failure after the stop restores the snapshot, so the server is never
+    left half-upgraded.
+    """
+    def report(phase: str, **detail: Any) -> None:
+        if progress_callback:
+            progress_callback(phase, detail)
+
+    lock = get_server_lock(server_id)
+    with lock:
+        server = server_storage.get_server(server_id)
+        if not server:
+            raise UpgradeError("Server not found")
+        target = validate_upgrade(server, target_version)
+        if not _is_modded(server):
+            raise UpgradeError("The server's loader changed; start the upgrade again")
+        previous_version = str(server["version"])
+
+        report("checking_mods")
+        ctx = _modded_context(server, target)
+        plan = ctx["plan"]
+        unconfirmed = sorted(set(plan.to_disable) - set(acknowledged))
+        if unconfirmed:
+            raise UpgradeError(
+                "More mods would be disabled than you confirmed ("
+                + ", ".join(unconfirmed) + "). Check the upgrade again."
+            )
+
+        registry = get_server_process_registry()
+        with tempfile.TemporaryDirectory(prefix="fabricator-upgrade-") as staging:
+            try:
+                staged = migration.stage_downloads(
+                    ctx["client"], plan, ctx["facets"], Path(staging),
+                    progress=lambda done, total: report("staging_mods", done=done, total=total),
+                )
+            except migration.MigrationError as exc:
+                raise UpgradeError(str(exc)) from exc
+
+            report("creating_backup", from_version=previous_version)
+            snapshot = backup_service.run_adhoc_backup(
+                server_id, compress=True, flush=True, shutdown=False, trigger="upgrade",
+            )
+            report("stopping_server")
+            registry.stop_server(server_id)
+            installer = ctx["installer"]
+            installer.set_java_exec(ctx["java"]["exec"])
+            try:
+                # Not install_with_config: it would overwrite server.properties.
+                result = installer.install(
+                    target, ctx["build"],
+                    # The installer's own done/failed would end the client's
+                    # polling while the mods are still being swapped.
+                    progress_callback=lambda phase, detail: (
+                        phase not in ("done", "failed") and report(phase, **detail)
+                    ),
+                )
+                if not result.success:
+                    raise UpgradeError(result.message)
+                report("swapping_mods")
+                renamed = migration.apply_mod_swap(plan, ctx["mods_path"], staged)
+                updates: Dict[str, Any] = {
+                    "version": target, "loaderVersion": ctx["build"], "status": "stopped",
+                }
+                if result.launch is not None:
+                    updates["launch"] = result.launch.to_dict()
+                server_storage.update_server(server_id, updates)
+            except Exception as exc:
+                report("restoring_snapshot", snapshot_id=snapshot.get("id"))
+                _restore_snapshot(snapshot.get("id"), exc)
+                raise
+        migration.record_manifest(server_id, plan, staged, renamed)
+
+    report("done", snapshot_id=snapshot.get("id"))
+    return {
+        "server_id": server_id,
+        "from_version": previous_version,
+        "to_version": target,
+        "loader_version": ctx["build"],
+        "disabled": sorted(renamed),
+        "snapshot_id": snapshot.get("id"),
+    }
