@@ -16,10 +16,12 @@ const MOD_LOADERS = new Set(['fabric', 'quilt', 'forge', 'neoforge'])
 // Loaders with no add-on surface at all — only these hide the add-on tab.
 const NO_CONTENT_LOADERS = new Set(['vanilla'])
 
-// Modrinth loader-category compatibility chains for plugin platforms — mirror
-// of the backend installers' `modrinth_loader_facets`. A Paper server runs
-// paper/spigot/bukkit-tagged plugins; Folia stays strict.
-const PLUGIN_FACETS = {
+// Modrinth loader-category compatibility chains — mirror of the backend
+// installers' `modrinth_loader_facets`. A Paper server runs
+// paper/spigot/bukkit-tagged plugins; Folia stays strict. Quilt runs Fabric
+// mods, most of which are tagged only 'fabric'.
+const FACET_CHAINS = {
+  quilt: ['quilt', 'fabric'],
   paper: ['paper', 'spigot', 'bukkit'],
   purpur: ['purpur', 'paper', 'spigot', 'bukkit'],
   folia: ['folia'],
@@ -28,14 +30,14 @@ const PLUGIN_FACETS = {
 
 /**
  * Modrinth loader facets accepted for a server's add-ons.
- * Plugin platforms return their compatibility chain; mod loaders return
- * `[loader]`; Vanilla returns `[]`.
+ * Plugin platforms and Quilt return their compatibility chain; other mod
+ * loaders return `[loader]`; Vanilla returns `[]`.
  * @param {string} loader
  * @returns {string[]}
  */
 export function loaderModrinthFacets(loader) {
   const key = String(loader || '').trim().toLowerCase()
-  if (PLUGIN_FACETS[key]) return [...PLUGIN_FACETS[key]]
+  if (FACET_CHAINS[key]) return [...FACET_CHAINS[key]]
   if (MOD_LOADERS.has(key)) return [key]
   return []
 }

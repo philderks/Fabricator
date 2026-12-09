@@ -443,17 +443,20 @@ def test_install_passes_loader_version_to_subprocess(
     assert not any(arg.startswith("--loader-version") for arg in cmd)
 
 
-def test_install_without_loader_version_omits_flag(
-    tmp_path, fake_game_versions, monkeypatch
+@pytest.mark.parametrize("meta_builds,expected", [
+    # Unpinned: the newest stable build is pinned so it can be recorded.
+    (["0.20.0-beta.9", "0.30.2", "0.24.0"], "0.30.2"),
+    # Quilt Meta unreachable: the installer picks itself, nothing to record.
+    (None, None),
+])
+def test_install_without_loader_version_pins_newest_stable(
+    tmp_path, fake_game_versions, monkeypatch, meta_builds, expected
 ):
-    """Default path (loader_version=None) must NOT inject --loader-version=...
-    — preserves the existing 'latest stable loader' behaviour where the
-    Quilt installer auto-selects.
-    """
     import subprocess
     from backend.server.installer.quilt import QuiltInstaller
     inst = QuiltInstaller(tmp_path)
-    _patch_session(inst, game_versions=fake_game_versions)
+    loader_versions = [{"loader": {"version": v}} for v in meta_builds] if meta_builds else None
+    _patch_session(inst, game_versions=fake_game_versions, loader_versions=loader_versions)
 
     captured = {}
 
@@ -467,7 +470,10 @@ def test_install_without_loader_version_omits_flag(
     result = inst.install("1.21.4")
 
     assert result.success is True
-    assert not any(arg.startswith("--loader-version=") for arg in captured["cmd"])
+    cmd = captured["cmd"]
+    after_mc = cmd[cmd.index("server") + 2]
+    assert after_mc == (expected or "--download-server")
+    assert result.details["loader_version"] == expected
 
 
 def test_install_rejects_shell_metachar_loader_version(tmp_path):
