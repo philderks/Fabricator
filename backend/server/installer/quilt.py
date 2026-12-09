@@ -105,6 +105,8 @@ class QuiltInstaller(InstallerBase):
         except requests.RequestException:
             # 404 for unsupported MC, network error, etc. — empty list.
             return []
+        if not isinstance(payload, list):
+            return []
 
         out: List[Dict[str, Any]] = []
         for entry in payload:
@@ -239,6 +241,12 @@ class QuiltInstaller(InstallerBase):
         # so this is the trust-boundary check that closes the S5 vector.
         try:
             mc_version = validate_version_token(mc_version, field_name="mc_version")
+            if loader_version is None:
+                # Pin the newest stable build ourselves so it can be recorded:
+                # the installer never reports its own pick. If Quilt Meta is
+                # unreachable, the installer still chooses, as before.
+                builds = self.get_available_versions(mc_version)
+                loader_version = builds[0]["version"] if builds else None
             if loader_version is not None:
                 loader_version = validate_version_token(
                     loader_version, field_name="loader_version"
