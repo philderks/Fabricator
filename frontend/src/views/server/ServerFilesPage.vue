@@ -197,7 +197,7 @@ const onCloseEditor = async () => {
 
 const breadcrumbs = computed(() => {
   const path = store.fileBrowser.currentPath || ''
-  const parts = path.split('/').filter(Boolean)
+  const parts = path.split(store.fileBrowser.pathDelimiter).filter(Boolean);
   const crumbs = [{ label: t('files.root'), path: '' }]
   let acc = ''
   for (const p of parts) {

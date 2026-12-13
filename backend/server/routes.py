@@ -1069,6 +1069,7 @@ def browse_server_files(server_id, server):
 
     current_relative = '' if target_path == base_path else str(target_path.relative_to(base_path))
     return jsonify({
+        'pathDelimiter': os.sep,
         'currentPath': current_relative,
         'absolutePath': str(target_path),
         'entries': entries,
