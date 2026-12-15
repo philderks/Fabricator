@@ -84,6 +84,8 @@ watch(
 onMounted(() => {
   if (auth.managed) return
   store.loadAll()
+  // Unmount stops polling; pick a still-running job back up on return.
+  if (store.activeJob?.active) store.startJobPolling()
 })
 
 onUnmounted(() => {
@@ -108,6 +110,15 @@ onUnmounted(() => {
           @click="store.openImportWorldModal()"
         >
           {{ $t('backups.importWorld') }}
+        </AppButton>
+        <AppButton
+          variant="ghost"
+          size="md"
+          :disabled="store.activeJob?.active"
+          :title="$t('backups.downloadZipHint')"
+          @click="store.runQuickBackup({ downloadZip: true })"
+        >
+          {{ $t('backups.downloadZip') }}
         </AppButton>
         <AppButton
           variant="primary"
