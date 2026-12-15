@@ -1005,7 +1005,7 @@
       "start": "Start quick backup"
     },
     "import": {
-      "intro": "Upload a world archive ({zip}, {tar}, {targz}) to replace this server's active world. Both multiplayer worlds and singleplayer saves are accepted — singleplayer saves are converted to the server layout automatically.",
+      "intro": "Replace this server's active world with an uploaded archive ({zip}, {tar}, {targz}) or a copy of another server's world. Multiplayer worlds and singleplayer saves both work and are converted to this server's layout automatically.",
       "warning": "{headsUp} The server is stopped for the import and its current world is {replaced}. A safety snapshot of the existing world is taken first, so you can restore it from the snapshots list if needed.",
       "headsUp": "Heads up.",
       "replaced": "replaced",
@@ -1015,7 +1015,14 @@
       "importing": "Importing…",
       "confirm": "Import & replace world",
       "badType": "Please choose a .zip, .tar, .tar.gz or .tgz archive.",
-      "chooseFile": "Choose a world archive to import."
+      "chooseFile": "Choose a world archive to import.",
+      "source": "Import from",
+      "sourceUpload": "Upload a file",
+      "sourceServer": "Another server",
+      "server": "Source server",
+      "chooseServer": "Choose a server to copy the world from.",
+      "noOtherServers": "There are no other servers to copy from.",
+      "serverHint": "The source server's world is copied, not moved. If it is running, it is saved first and keeps running."
     },
     "restore": {
       "title": "Restore snapshot",

@@ -21,14 +21,21 @@ const props = defineProps({
   activeJob: {
     type: Object,
     default: null
+  },
+  /** Other servers whose world can be copied in ({ id, name }). */
+  servers: {
+    type: Array,
+    default: () => []
   }
 })
 
-const emit = defineEmits(['confirm', 'cancel', 'cancel-upload'])
+const emit = defineEmits(['confirm', 'confirm-server', 'cancel', 'cancel-upload'])
 
 const ACCEPT = '.zip,.tar,.tar.gz,.tgz'
 
 const file = ref(null)
+const source = ref('upload')
+const sourceServerId = ref('')
 const localError = ref(null)
 const fileInput = ref(null)
 
@@ -37,6 +44,8 @@ watch(
   (open) => {
     if (open) {
       file.value = null
+      source.value = 'upload'
+      sourceServerId.value = ''
       localError.value = null
     }
   }
@@ -72,6 +81,15 @@ function onFileChange(event) {
 }
 
 function onConfirm() {
+  if (source.value === 'server') {
+    if (!sourceServerId.value) {
+      localError.value = t('backups.import.chooseServer')
+      return
+    }
+    localError.value = null
+    emit('confirm-server', sourceServerId.value)
+    return
+  }
   if (!file.value) {
     localError.value = t('backups.import.chooseFile')
     return
@@ -107,7 +125,33 @@ function onCancel() {
         <template #replaced><strong>{{ $t('backups.import.replaced') }}</strong></template>
       </i18n-t>
 
-      <div class="import-world-modal__field">
+      <fieldset class="import-world-modal__source">
+        <legend class="import-world-modal__label">{{ $t('backups.import.source') }}</legend>
+        <label>
+          <input v-model="source" type="radio" value="upload" :disabled="busy">
+          <span>{{ $t('backups.import.sourceUpload') }}</span>
+        </label>
+        <label>
+          <input v-model="source" type="radio" value="server" :disabled="busy">
+          <span>{{ $t('backups.import.sourceServer') }}</span>
+        </label>
+      </fieldset>
+
+      <div v-if="source === 'server'" class="import-world-modal__field">
+        <label class="import-world-modal__label" for="iw-server">{{ $t('backups.import.server') }}</label>
+        <select
+          id="iw-server"
+          v-model="sourceServerId"
+          class="import-world-modal__input"
+          :disabled="busy || !props.servers.length"
+        >
+          <option value="" disabled>{{ props.servers.length ? $t('backups.import.chooseServer') : $t('backups.import.noOtherServers') }}</option>
+          <option v-for="s in props.servers" :key="s.id" :value="s.id">{{ s.name || s.id }}</option>
+        </select>
+        <span class="import-world-modal__hint">{{ $t('backups.import.serverHint') }}</span>
+      </div>
+
+      <div v-else class="import-world-modal__field">
         <label class="import-world-modal__label" for="iw-file">{{ $t('backups.import.archive') }}</label>
         <input
           id="iw-file"
@@ -155,7 +199,7 @@ function onCancel() {
       <AppButton
         variant="primary"
         size="md"
-        :disabled="busy || !file"
+        :disabled="busy || (source === 'server' ? !sourceServerId : !file)"
         :loading="busy"
         @click="onConfirm"
       >
@@ -203,6 +247,28 @@ function onCancel() {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+}
+
+.import-world-modal__source {
+  display: flex;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.import-world-modal__source legend {
+  margin-bottom: var(--space-2);
+}
+
+.import-world-modal__source label {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  cursor: pointer;
 }
 
 .import-world-modal__label {

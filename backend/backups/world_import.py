@@ -13,16 +13,19 @@ Sequence (``run_world_import``):
    ``<install>/backups`` (``type="safety"``). Any exception here aborts
    the import BEFORE the live tree is touched and restarts the server.
 3. Extract the upload into a staging dir via the traversal-safe
-   ``safe_extract_*`` helpers.
+   ``safe_extract_*`` helpers — or, with ``source_server_id``, copy another
+   server's world dirs there (flushed first if it is running, like a backup).
 4. **Normalize layout.** Two source shapes are accepted:
 
    - *Server* worlds — ``world/`` + ``world_nether/`` + ``world_the_end/``
      siblings (or a bare single-dimension world). Copied straight across,
      renamed to the target ``levelName``.
    - *Singleplayer* saves — one folder whose Nether/End live inside it as
-     ``DIM-1/`` / ``DIM1/``. Converted to the server split:
-     ``<L>/`` (minus the DIM dirs), ``<L>_nether/DIM-1/``,
-     ``<L>_the_end/DIM1/``.
+     ``DIM-1/`` / ``DIM1/`` (vanilla-family servers use this shape too).
+   The output follows the TARGET: Bukkit-family servers (Paper & co.) get the
+   split ``<L>/``, ``<L>_nether/DIM-1/``, ``<L>_the_end/DIM1/``; vanilla,
+   Fabric, Quilt, Forge and NeoForge read the Nether/End only from
+   ``<L>/DIM-1`` and ``<L>/DIM1``, so they get a single ``<L>/``.
 
 5. Swap the normalized dirs onto the live install (move existing world
    dirs aside, move new ones in, rmtree the old on success / roll back on
@@ -47,9 +50,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from backend.backups import archive, progress, storage
+from backend.backups.service import _copy_tree_with_exclusions, _flush_and_maybe_stop
 from backend.server import storage as server_storage
 from backend.server.locks import get_server_lock
 from backend.server.registry import get_server_process_registry
+from backend.server.tps import PAPER_FAMILY
 from backend.utils.upload import (  # noqa: F401  (re-exported for callers/tests)
     UploadTooLargeError,
     env_max_bytes,
@@ -191,9 +196,13 @@ def validate_upload_archive(path: Path) -> str:
 
 
 def run_world_import_async(
-    server_id: str, archive_path: Path, *, original_name: str
+    server_id: str,
+    archive_path: Optional[Path],
+    *,
+    original_name: str,
+    source_server_id: Optional[str] = None,
 ) -> str:
-    """Spawn a daemon thread to import ``archive_path`` onto ``server_id``."""
+    """Spawn a daemon thread to import ``archive_path`` (or ``source_server_id``'s world) onto ``server_id``."""
     job_id = progress.generate_job_id("bjw")
     progress.update(
         job_id,
@@ -211,6 +220,7 @@ def run_world_import_async(
                 archive_path,
                 original_name=original_name,
                 job_id=job_id,
+                source_server_id=source_server_id,
             )
         except Exception as exc:  # pragma: no cover - belt and braces
             logger.exception("Unhandled error in world-import worker")
@@ -226,17 +236,19 @@ def run_world_import_async(
 
 def run_world_import(
     server_id: str,
-    archive_path: Path,
+    archive_path: Optional[Path],
     *,
     original_name: str,
     job_id: Optional[str] = None,
+    source_server_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Run the full world-import sequence synchronously.
 
     Returns the ``type="import"`` snapshot record on success. On failure,
     records a best-effort error snapshot, restarts the server if it was
     running, and re-raises. The uploaded ``archive_path`` is always removed
-    before returning.
+    before returning. With ``source_server_id`` the world is copied from that
+    server instead and ``archive_path`` is None.
     """
     if job_id is None:
         job_id = progress.generate_job_id("bjw")
@@ -249,7 +261,7 @@ def run_world_import(
             file_name=original_name,
         )
 
-    archive_path = Path(archive_path)
+    archive_path = Path(archive_path) if archive_path else None
     # Claim the upload for the whole run so a concurrent sweep cannot delete the
     # archive this import is reading. Released in the outermost finally.
     with _active_uploads_lock:
@@ -258,7 +270,8 @@ def run_world_import(
     server = server_storage.get_server(server_id)
     if not server:
         progress.update(job_id, phase="failed", error="Server not found")
-        archive_path.unlink(missing_ok=True)
+        if archive_path:
+            archive_path.unlink(missing_ok=True)
         with _active_uploads_lock:
             _active_uploads.discard(archive_path)
         raise ValueError(f"Server {server_id!r} not found")
@@ -308,15 +321,19 @@ def run_world_import(
             )
             raise
 
-        # Extract the upload into staging.
-        progress.update(job_id, phase="extracting")
+        # Extract the upload (or copy the source server's world) into staging.
+        if not source_server_id:
+            progress.update(job_id, phase="extracting")
         staging_root = install_path.parent / (
             f".worldimport-{server_id}-"
             f"{time.strftime('%Y%m%d%H%M%S', time.gmtime())}-{uuid.uuid4().hex[:6]}"
         )
         extract_root = staging_root / "extract"
         extract_root.mkdir(parents=True, exist_ok=False)
-        _extract_upload(archive_path, extract_root)
+        if source_server_id:
+            _copy_source_world(source_server_id, extract_root, registry, job_id)
+        else:
+            _extract_upload(archive_path, extract_root)
 
         # Detect layout and normalise into target world dirs.
         progress.update(job_id, phase="converting")
@@ -328,6 +345,7 @@ def run_world_import(
             layout=detection["layout"],
             level_name=level_name,
             destination=normalized_root,
+            split_dims=str(server.get("loader") or "").lower() in PAPER_FAMILY,
         )
 
         # Swap the produced world dirs onto the live install.
@@ -392,7 +410,8 @@ def run_world_import(
     finally:
         if staging_root is not None and staging_root.exists():
             shutil.rmtree(staging_root, ignore_errors=True)
-        archive_path.unlink(missing_ok=True)
+        if archive_path:
+            archive_path.unlink(missing_ok=True)
         with _active_uploads_lock:
             _active_uploads.discard(archive_path)
         server_lock.release()
@@ -432,17 +451,29 @@ def normalize_world(
     layout: str,
     level_name: str,
     destination: Path,
+    split_dims: bool = True,
 ) -> List[str]:
-    """Materialise the server-format world dirs under ``destination``.
+    """Materialise the target's world dirs under ``destination``.
 
     Returns the list of produced directory names (e.g.
-    ``["world", "world_nether", "world_the_end"]``). For ``server`` layout
-    the source dirs are copied across and renamed to ``level_name``; for
-    ``singleplayer`` the single save folder is split into the three server
-    dimension dirs.
+    ``["world", "world_nether", "world_the_end"]``). With ``split_dims``
+    (Bukkit-family target) the dimensions become separate dirs; without it
+    (vanilla-family target) everything lands in one ``level_name`` dir with
+    the Nether/End as ``DIM-1`` / ``DIM1`` inside.
     """
     destination.mkdir(parents=True, exist_ok=True)
     produced: List[str] = []
+
+    if not split_dims:
+        overworld = destination / level_name
+        _copy_tree(world_root, overworld)
+        if layout == "server" and world_root.name:
+            for suffix, dim in (("_nether", "DIM-1"), ("_the_end", "DIM1")):
+                sibling = _child_dir(world_root.parent, f"{world_root.name}{suffix}")
+                dim_src = _child_dir(sibling, dim) if sibling is not None else None
+                if dim_src is not None:
+                    _copy_tree(dim_src, overworld / dim)
+        return [level_name]
 
     if layout == "singleplayer":
         # <L>/  ← save folder minus DIM-1/DIM1
@@ -540,14 +571,17 @@ def _find_level_dat_root(names: List[str]) -> Optional[str]:
 def _find_level_dat_dir(extract_root: Path) -> Optional[Path]:
     """Return the directory containing the shallowest ``level.dat`` on disk."""
     best: Optional[Path] = None
-    best_depth: Optional[int] = None
+    best_key: Optional[Tuple[int, bool]] = None
     for level_dat in extract_root.rglob(_LEVEL_DAT):
         if not level_dat.is_file():
             continue
         parent = level_dat.parent
-        depth = len(parent.relative_to(extract_root).parts)
-        if best_depth is None or depth < best_depth:
-            best, best_depth = parent, depth
+        # Bukkit worlds keep a level.dat in world_nether/ and world_the_end/
+        # too; on a depth tie the overworld must win, not whichever rglob hits first.
+        is_dim = parent.name.lower().endswith(("_nether", "_the_end"))
+        key = (len(parent.relative_to(extract_root).parts), is_dim)
+        if best_key is None or key < best_key:
+            best, best_key = parent, key
     return best
 
 
@@ -577,6 +611,36 @@ def _copy_tree(
             shutil.copytree(entry, target, dirs_exist_ok=True)
         else:
             shutil.copy2(entry, target)
+
+
+def _copy_source_world(
+    source_id: str, destination: Path, registry, job_id: str
+) -> None:
+    """Copy another server's world dirs into ``destination`` for normalising.
+
+    A running source is flushed first and copied live, exactly like a default
+    backup. Its lock is only tried: a source busy with a backup or restore
+    fails fast, and two servers importing from each other cannot deadlock.
+    """
+    source = server_storage.get_server(source_id)
+    if not source:
+        raise ValueError(f"Source server {source_id!r} not found")
+    lock = get_server_lock(source_id)
+    if not lock.acquire(blocking=False):
+        raise RuntimeError("The source server is busy with another backup, restore or import")
+    try:
+        warnings: List[str] = []
+        _flush_and_maybe_stop(source_id, source, {}, registry, job_id, warnings)
+        progress.update(job_id, phase="copying")
+        src_root = registry.resolve_install_path(source)
+        level = (source.get("levelName") or "world").strip() or "world"
+        for name in (level, f"{level}_nether", f"{level}_the_end"):
+            if (src_root / name).is_dir():
+                warnings += _copy_tree_with_exclusions(src_root / name, destination / name, [])
+        for warning in warnings:
+            logger.warning("World copy from %s: %s", source_id, warning)
+    finally:
+        lock.release()
 
 
 # ---------------------------------------------------------------------------

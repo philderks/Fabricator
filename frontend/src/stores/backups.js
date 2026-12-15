@@ -27,6 +27,7 @@ import {
   restoreSnapshot,
   getBackupJob,
   uploadWorld,
+  importWorldFromServer as importWorldFromServerApi,
   snapshotDownloadUrl
 } from '../api/backups'
 import { useServerStore } from './server'
@@ -478,22 +479,7 @@ export const useBackupsStore = defineStore('backups', () => {
         onProgress: (pct) => { importUploadPct.value = pct },
         registerAbort: (abort) => { importAbort = abort }
       })
-      const jobId = res?.job_id
-      if (!jobId) {
-        toast.error(t('backups.job.importNoJobId'), t('nav.backups'))
-        return
-      }
-      activeJob.value = {
-        id: jobId,
-        kind: 'world_import',
-        configId: null,
-        snapshotId: null,
-        active: true,
-        phase: 'starting'
-      }
-      showImportWorldModal.value = false
-      startJobPolling()
-      toast.info(t('backups.job.importStarted'), t('nav.backups'))
+      startImportJob(res)
     } catch (err) {
       // A user-initiated cancel surfaces as status 0 / "Upload cancelled".
       if (err?.message === t('errors.uploadCancelled')) {
@@ -507,6 +493,35 @@ export const useBackupsStore = defineStore('backups', () => {
       importUploadPct.value = 0
       importAbort = null
     }
+  }
+
+  async function importWorldFromServer(sourceServerId) {
+    if (!serverId.value || !sourceServerId || activeJob.value?.active) return
+    try {
+      startImportJob(await importWorldFromServerApi(serverId.value, sourceServerId))
+    } catch (err) {
+      console.error('Failed to import world from server:', err)
+      toast.error(err?.message || t('backups.job.importFailed'), t('nav.backups'))
+    }
+  }
+
+  function startImportJob(res) {
+    const jobId = res?.job_id
+    if (!jobId) {
+      toast.error(t('backups.job.importNoJobId'), t('nav.backups'))
+      return
+    }
+    activeJob.value = {
+      id: jobId,
+      kind: 'world_import',
+      configId: null,
+      snapshotId: null,
+      active: true,
+      phase: 'starting'
+    }
+    showImportWorldModal.value = false
+    startJobPolling()
+    toast.info(t('backups.job.importStarted'), t('nav.backups'))
   }
 
   // ---------- Restore ----------
@@ -759,6 +774,7 @@ export const useBackupsStore = defineStore('backups', () => {
     openQuickBackupModal,
     closeQuickBackupModal,
     runQuickBackup,
+    importWorldFromServer,
     openImportWorldModal,
     closeImportWorldModal,
     cancelImportUpload,

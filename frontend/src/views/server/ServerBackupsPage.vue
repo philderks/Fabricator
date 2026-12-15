@@ -27,6 +27,10 @@ const TYPE_FILTERS = [
   { value: 'import',  label: 'backups.filters.import'  }
 ]
 
+const otherServers = computed(() =>
+  serverStore.serversList.filter((s) => s.id !== serverStore.currentServerId)
+)
+
 const configsById = computed(() => {
   const map = {}
   for (const c of store.configs) map[c.id] = c
@@ -258,7 +262,9 @@ onUnmounted(() => {
       :uploading="store.importUploading"
       :upload-pct="store.importUploadPct"
       :active-job="store.activeJob"
+      :servers="otherServers"
       @confirm="store.importWorld"
+      @confirm-server="store.importWorldFromServer"
       @cancel="store.closeImportWorldModal()"
       @cancel-upload="store.cancelImportUpload()"
     />
