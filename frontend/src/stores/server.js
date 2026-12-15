@@ -950,7 +950,7 @@ export const useServerStore = defineStore('server', () => {
 
   function goUpDirectory() {
     if (!fileBrowser.value.currentPath) return
-    const parts = fileBrowser.value.currentPath.split(fileBrowser.value.pathDelimiter).filter(Boolean);
+    const parts = fileBrowser.value.currentPath.split('/').filter(Boolean)
     parts.pop()
     openFileBrowser(parts.join('/'))
   }
