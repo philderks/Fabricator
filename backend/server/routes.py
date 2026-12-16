@@ -183,7 +183,7 @@ def _serialize_file_entry(path: Path, base_path: Path | None = None) -> dict:
     relative_path = path.name
     if base_path is not None:
         try:
-            relative_path = str(path.relative_to(base_path))
+            relative_path = path.relative_to(base_path).as_posix()
         except ValueError:
             relative_path = path.name
     is_dir = path.is_dir()
@@ -222,11 +222,11 @@ def _serialize_search_hit(path: Path, base_path: Path) -> dict | None:
         return None
 
     try:
-        relative_path = str(path.relative_to(base_path))
+        relative_path = path.relative_to(base_path).as_posix()
     except ValueError:
         return None
 
-    parent = str(path.parent.relative_to(base_path)) if path.parent != base_path else ''
+    parent = path.parent.relative_to(base_path).as_posix() if path.parent != base_path else ''
     return {
         'name': path.name,
         'size': None if is_dir else stat_result.st_size,
@@ -1067,7 +1067,7 @@ def browse_server_files(server_id, server):
 
     entries.sort(key=lambda entry: (0 if entry['isDir'] else 1, entry['name'].lower()))
 
-    current_relative = '' if target_path == base_path else str(target_path.relative_to(base_path))
+    current_relative = '' if target_path == base_path else target_path.relative_to(base_path).as_posix()
     return jsonify({
         'currentPath': current_relative,
         'absolutePath': str(target_path),
@@ -1128,7 +1128,7 @@ def search_server_files(server_id, server):
 
     return jsonify({
         'query': query,
-        'scope': '' if root_path == base_path else str(root_path.relative_to(base_path)),
+        'scope': '' if root_path == base_path else root_path.relative_to(base_path).as_posix(),
         'results': results[:limit],
         'truncated': truncated,
     })
@@ -1156,7 +1156,7 @@ def get_server_file_content(server_id, server):
     except UnicodeDecodeError:
         return jsonify({'error': 'File is not UTF-8 text'}), 400
 
-    relative_path = str(target_path.relative_to(base_path))
+    relative_path = target_path.relative_to(base_path).as_posix()
     return jsonify({'path': relative_path, 'content': content})
 
 
