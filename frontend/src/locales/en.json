@@ -54,6 +54,7 @@
   },
   "status": {
     "running": "Running",
+    "starting": "Starting",
     "stopped": "Stopped",
     "pending": "Install Required",
     "installing": "Installing",

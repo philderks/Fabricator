@@ -5,7 +5,7 @@ import { useServerStore } from '../../stores/server'
 import { useAuthStore } from '../../stores/auth'
 import { useSidebarCollapsed } from '../../composables/useSidebarCollapsed'
 import { useMobileNav } from '../../composables/useMobileNav'
-import { getEffectiveStatus as statusOf } from '../../utils/getEffectiveStatus'
+import { getDisplayStatus as statusOf } from '../../utils/getEffectiveStatus'
 import { t, te } from '../../i18n'
 
 const route = useRoute()
@@ -99,6 +99,7 @@ const dotColor = (s) => {
   switch (statusOf(s)) {
     case 'running':    return 'var(--success)'
     case 'installing': return 'var(--primary)'
+    case 'starting':
     case 'pending':    return 'var(--warning)'
     case 'failed':     return 'var(--danger)'
     default:           return 'var(--text-disabled)'

@@ -47,7 +47,7 @@ import { installedEntryMatchesProjectRef } from '../utils/modrinthJarMatch'
 import { normalizeMotd } from '../utils/motd'
 // Status-display logic consolidated in utils/getEffectiveStatus (F6/CC5);
 // keep alias for the existing call sites in this file.
-import { getEffectiveStatus as pickEffectiveStatus } from '../utils/getEffectiveStatus'
+import { getDisplayStatus, getEffectiveStatus as pickEffectiveStatus } from '../utils/getEffectiveStatus'
 import {
   createProgressPoller,
   lostContactMessage,
@@ -403,6 +403,7 @@ export const useServerStore = defineStore('server', () => {
       // authoritative — picking runtime would display "stopped" while an
       // install thread is actively running.
       status: pickEffectiveStatus(server.value),
+      displayStatus: getDisplayStatus(server.value),
       uptime: server.value?.runtime?.uptime || '—',
       version: server.value?.version || '—',
       loader: loaderName,
@@ -476,8 +477,9 @@ export const useServerStore = defineStore('server', () => {
   })
 
   const statusLabel = computed(() => {
-    const s = serverStatus.value.status
+    const s = serverStatus.value.displayStatus
     if (s === 'running') return t('status.running')
+    if (s === 'starting') return t('status.starting')
     if (s === 'stopped') return t('status.stopped')
     if (s === 'pending') return t('status.pending')
     if (s === 'installing') return t('status.installing')

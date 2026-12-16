@@ -162,6 +162,9 @@ root. A copy follows symlinks, so it never shares files with the original
 
 Single server, augmented with runtime state. `404` if unknown.
 
+While the server runs, `runtime.ready` is `false` until the console logs `Done (...)`, then `true`.
+`status` is `running` the whole time.
+
 While the server runs, `runtime.ram` holds the process's resident memory:
 
 ```json

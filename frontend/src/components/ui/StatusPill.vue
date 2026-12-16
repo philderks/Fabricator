@@ -6,7 +6,7 @@ const props = defineProps({
   status: {
     type: String,
     required: true,
-    validator: (v) => ['running', 'stopped', 'pending', 'installing', 'failed', 'unknown'].includes(v)
+    validator: (v) => ['running', 'starting', 'stopped', 'pending', 'installing', 'failed', 'unknown'].includes(v)
   },
   label: {
     type: String,
@@ -20,6 +20,7 @@ const props = defineProps({
 
 const STATUS_META = {
   running:    { dot: 'var(--success)', label: 'status.running' },
+  starting:   { dot: 'var(--warning)', label: 'status.starting' },
   stopped:    { dot: 'var(--text-disabled)', label: 'status.stopped' },
   pending:    { dot: 'var(--warning)', label: 'status.pending' },
   installing: { dot: 'var(--primary)', label: 'status.installing' },
@@ -78,5 +79,9 @@ const displayLabel = computed(() => props.label || t(meta.value.label))
 
 .status-pill--running .status-pill__label {
   color: var(--success);
+}
+
+.status-pill--starting .status-pill__label {
+  color: var(--warning);
 }
 </style>

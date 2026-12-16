@@ -38,3 +38,14 @@ export function getEffectiveStatus(server, fallback = 'pending') {
   }
   return runtime || persisted || fallback
 }
+
+/**
+ * Status to show the user: a running server still loading its world reads as
+ * 'starting'. For labels and colours only — logic keeps using
+ * getEffectiveStatus, since the process is already up and can be stopped.
+ * A missing `ready` (older backend) counts as ready.
+ */
+export function getDisplayStatus(server, fallback) {
+  const status = getEffectiveStatus(server, fallback)
+  return status === 'running' && server?.runtime?.ready === false ? 'starting' : status
+}
