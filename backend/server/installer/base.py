@@ -37,11 +37,11 @@ _DOWNLOAD_CHUNK_SIZE = 65536
 # the same kind of trust-boundary check on user-influenced strings).
 LOADER_VERSION_RE = re.compile(r"^[A-Za-z0-9._+\-]{1,128}$")
 
-# A stable Minecraft release is a bare ``1.y`` / ``1.y.z``. Every mainstream
-# Minecraft release for the entire modern era is ``1.x``; upstreams also list
-# experimental families (e.g. ``26.2``) and prerelease builds (``-rc``/``-pre``
-# suffixes), which ``_mc_version_entries`` surfaces but marks non-stable.
-_STABLE_MC_RE = re.compile(r"^1\.\d+(\.\d+)?$")
+# A stable Minecraft release is a bare ``x.y`` / ``x.y.z``: ``1.21.11`` or a
+# year-based ``26.4``. Prereleases and snapshots carry a suffix (``-rc-1``,
+# ``-pre5``, ``26.2-snapshot-6``) or a letter (``24w45a``, ``b1.7.3``), which
+# ``_mc_version_entries`` surfaces but marks non-stable.
+_STABLE_MC_RE = re.compile(r"^\d+\.\d+(\.\d+)?$")
 
 
 def validate_version_token(value: str, *, field_name: str) -> str:
@@ -627,10 +627,10 @@ class InstallerBase(ABC):
         same one can sit under two families), so that belongs to its flattening
         step, not here — the flat-list sources have nothing to dedupe.
 
-        ``stable=None`` (the default) classifies per entry: a mainstream
-        Minecraft release is a bare ``1.y`` / ``1.y.z``, and anything else
-        (experimental families like ``26.2``, ``-rc``/``-pre`` builds) is
-        surfaced but marked non-stable so it stays behind the snapshot toggle.
+        ``stable=None`` (the default) classifies per entry: a release is a bare
+        ``x.y`` / ``x.y.z`` (``1.21.11``, ``26.4``), and anything else
+        (``-rc``/``-pre``/``-snapshot`` builds) is surfaced but marked
+        non-stable so it stays behind the snapshot toggle.
         Pass ``stable=True`` when the source only publishes releases.
         """
         out: List[Dict[str, Any]] = []

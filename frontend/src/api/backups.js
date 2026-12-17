@@ -112,6 +112,11 @@ export async function getBackupJob(jobId) {
  * @param {(pct:number)=>void} [opts.onProgress] 0–100, or -1 when indeterminate
  * @param {(abort:()=>void)=>void} [opts.registerAbort] receives a cancel fn
  */
+/** Replace this server's world with a copy of another server's world. Returns `{ job_id }`. */
+export async function importWorldFromServer(serverId, sourceServerId) {
+  return post(`/api/servers/${serverId}/world-import/from-server`, { sourceServerId })
+}
+
 export function uploadWorld(serverId, file, { onProgress, registerAbort } = {}) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()

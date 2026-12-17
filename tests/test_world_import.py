@@ -457,3 +457,175 @@ def test_route_unknown_server_404(client, env):
         content_type="application/octet-stream",
     )
     assert resp.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Target layout (vanilla family keeps DIM dirs inside the world) + copy from server
+# ---------------------------------------------------------------------------
+
+
+def test_normalize_vanilla_target_keeps_singleplayer_dims_inside(import_env, tmp_path):
+    world_import = import_env["world_import"]
+    save = tmp_path / "MyWorld"
+    (save / "DIM-1").mkdir(parents=True)
+    (save / "level.dat").write_text("LEVEL")
+    (save / "DIM-1" / "r.mca").write_text("NETHER")
+
+    dest = tmp_path / "out"
+    produced = world_import.normalize_world(
+        world_root=save, layout="singleplayer", level_name="world",
+        destination=dest, split_dims=False,
+    )
+    assert produced == ["world"]
+    assert (dest / "world" / "DIM-1" / "r.mca").read_text() == "NETHER"
+    assert not (dest / "world_nether").exists()
+
+
+def test_normalize_vanilla_target_merges_bukkit_dims(import_env, tmp_path):
+    world_import = import_env["world_import"]
+    root = tmp_path / "ex"
+    (root / "world").mkdir(parents=True)
+    (root / "world" / "level.dat").write_text("OW")
+    (root / "world_nether" / "DIM-1").mkdir(parents=True)
+    (root / "world_nether" / "DIM-1" / "r.mca").write_text("N")
+    (root / "world_the_end" / "DIM1").mkdir(parents=True)
+    (root / "world_the_end" / "DIM1" / "r.mca").write_text("E")
+
+    dest = tmp_path / "out"
+    produced = world_import.normalize_world(
+        world_root=root / "world", layout="server", level_name="world",
+        destination=dest, split_dims=False,
+    )
+    assert produced == ["world"]
+    assert (dest / "world" / "DIM-1" / "r.mca").read_text() == "N"
+    assert (dest / "world" / "DIM1" / "r.mca").read_text() == "E"
+
+
+def test_detect_prefers_overworld_over_bukkit_dimension_level_dat(import_env, tmp_path):
+    world_import = import_env["world_import"]
+    root = tmp_path / "ex"
+    for name in ("world_nether", "world_the_end", "world"):
+        (root / name).mkdir(parents=True)
+        (root / name / "level.dat").write_text(name)
+
+    assert world_import.detect_world_layout(root)["world_root"].name == "world"
+
+
+def _add_server(tmp_root: Path, server_id: str, loader: str, files: dict):
+    """Append a server to servers.json and write ``files`` into its install dir."""
+    index = tmp_root / "servers.json"
+    servers = json.loads(index.read_text(encoding="utf-8"))
+    servers.append({
+        "id": server_id, "name": "Source", "version": "1.20.1", "loader": loader,
+        "port": 25566, "installPath": server_id, "levelName": "world", "status": "running",
+    })
+    index.write_text(json.dumps(servers), encoding="utf-8")
+    install = tmp_root / "servers" / server_id
+    for rel, content in files.items():
+        (install / rel).parent.mkdir(parents=True, exist_ok=True)
+        (install / rel).write_text(content, encoding="utf-8")
+    return install
+
+
+def _two_server_registry(tmp_root: Path, running: set):
+    registry = _fake_registry(tmp_root)
+    registry.resolve_install_path.side_effect = (
+        lambda s: tmp_root / "servers" / s["installPath"]
+    )
+    registry.get_status.side_effect = (
+        lambda sid: {"status": "running" if sid in running else "stopped"}
+    )
+    registry.send_command.return_value = {"success": True}
+    registry.get_manager.return_value.wait_for_log.return_value = True
+    return registry
+
+
+def test_import_from_running_paper_server_onto_fabric(import_env, monkeypatch):
+    world_import = import_env["world_import"]
+    tmp = import_env["tmp"]
+    target = _seed_server(tmp, "srv_new")  # fabric
+    source = _add_server(tmp, "srv_old", "paper", {
+        "world/level.dat": "SRC-OW",
+        "world_nether/level.dat": "SRC-N-LEVEL",
+        "world_nether/DIM-1/r.mca": "SRC-NETHER",
+        "world_the_end/DIM1/r.mca": "SRC-END",
+    })
+    registry = _two_server_registry(tmp, running={"srv_old"})
+    monkeypatch.setattr(world_import, "get_server_process_registry", lambda: registry)
+
+    record = world_import.run_world_import(
+        "srv_new", None, original_name="Source", source_server_id="srv_old"
+    )
+
+    registry.send_command.assert_called_once_with("srv_old", "save-all flush")
+    registry.stop_server.assert_not_called()  # the source keeps running
+    assert (target / "world" / "level.dat").read_text() == "SRC-OW"
+    assert (target / "world" / "DIM-1" / "r.mca").read_text() == "SRC-NETHER"
+    assert (target / "world" / "DIM1" / "r.mca").read_text() == "SRC-END"
+    assert not (target / "world_nether").exists()
+    assert (source / "world" / "level.dat").read_text() == "SRC-OW"  # untouched
+    assert record["type"] == "import" and record["status"] == "success"
+
+
+def test_import_from_busy_source_fails_and_keeps_target_world(import_env, monkeypatch):
+    import threading
+    from backend.server.locks import get_server_lock
+
+    world_import = import_env["world_import"]
+    tmp = import_env["tmp"]
+    target = _seed_server(tmp, "srv_t")
+    _add_server(tmp, "srv_busy", "fabric", {"world/level.dat": "SRC"})
+    registry = _two_server_registry(tmp, running=set())
+    monkeypatch.setattr(world_import, "get_server_process_registry", lambda: registry)
+
+    held, release = threading.Event(), threading.Event()
+
+    def hold():
+        with get_server_lock("srv_busy"):
+            held.set()
+            release.wait(5)
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    held.wait(5)
+    try:
+        with pytest.raises(RuntimeError, match="busy"):
+            world_import.run_world_import(
+                "srv_t", None, original_name="Source", source_server_id="srv_busy"
+            )
+    finally:
+        release.set()
+        holder.join()
+    assert (target / "world" / "level.dat").read_text() == "LIVE-WORLD"
+
+
+def test_route_from_server_validates_and_starts_job(client, env, monkeypatch):
+    _seed_server(env["tmp"], "srv_rt")
+    _add_server(env["tmp"], "srv_src", "fabric", {"world/level.dat": "x"})
+    _add_server(env["tmp"], "srv_empty", "fabric", {"server.properties": ""})
+
+    import backend.backups.routes as routes
+
+    captured = {}
+
+    def fake_async(server_id, archive_path, *, original_name, source_server_id=None):
+        captured.update(server_id=server_id, archive=archive_path, source=source_server_id)
+        return "bjw_copy"
+
+    monkeypatch.setattr(routes.world_import, "run_world_import_async", fake_async)
+    url = "/api/servers/srv_rt/world-import/from-server"
+
+    assert client.post(url, json={"sourceServerId": "srv_rt"}).status_code == 400
+    assert client.post(url, json={"sourceServerId": "nope"}).status_code == 404
+    assert client.post(url, json={"sourceServerId": "srv_empty"}).status_code == 400
+    _add_server(env["tmp"], "srv_newer", "fabric", {"world/level.dat": "x"})
+    servers = json.loads((env["tmp"] / "servers.json").read_text(encoding="utf-8"))
+    servers[-1]["version"] = "26.4"  # target srv_rt runs 1.20.1
+    (env["tmp"] / "servers.json").write_text(json.dumps(servers), encoding="utf-8")
+    resp = client.post(url, json={"sourceServerId": "srv_newer"})
+    assert resp.status_code == 400 and "newer" in resp.get_json()["error"]
+
+    resp = client.post(url, json={"sourceServerId": "srv_src"})
+    assert resp.status_code == 202, resp.get_json()
+    assert resp.get_json()["job_id"] == "bjw_copy"
+    assert captured == {"server_id": "srv_rt", "archive": None, "source": "srv_src"}

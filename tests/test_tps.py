@@ -269,6 +269,37 @@ def test_stopped_server_reports_no_tps_at_all():
     assert "tpsSupported" not in status
 
 
+# --- readiness: the "Done (" line -------------------------------------------
+
+@pytest.mark.parametrize("line,ready", [
+    ('[12:00:01] [Server thread/INFO]: Done (4.123s)! For help, type "help"', True),
+    ('[12:00:01 INFO]: Done (12.345s)! For help, type "help"', True),
+    ('[12:00:01] [Server thread/INFO] [minecraft/DedicatedServer]: Done (9.1s)! For help, type "help"', True),
+    # Before 1.7, from real 1.6.4 logs: CraftBukkit, then Forge.
+    ('2013-11-17 10:54:41 [INFO] Done (12.529s)! For help, type "help" or "?"', True),
+    ('2014-01-08 18:01:05 [INFO] [Minecraft-Server] Done (2.552s)! For help, type "help" or "?"', True),
+    ('[12:00:01] [Server thread/INFO]: <Notch> Done (4.123s)!', False),
+    ('2013-11-17 10:54:41 [INFO] <Notch> Done (12.529s)!', False),
+])
+def test_ready_line_formats(line, ready):
+    assert bool(ServerManager._SERVER_READY_RE.search(line)) is ready
+
+
+@pytest.mark.parametrize("stream", ["1", "2"])
+def test_status_is_running_but_not_ready_until_done_is_logged(stream):
+    mgr = _spawn_fake(
+        f"""read -r go; echo '[12:00:00] [Server thread/INFO]: Done (1.2s)!' >&{stream}; read -r stop"""
+    )
+    try:
+        status = mgr.status()
+        assert status["status"] == "running" and status["ready"] is False
+        mgr.send_command("go")
+        assert _wait(lambda: mgr.status().get("ready") is True)
+    finally:
+        mgr.stop()
+    assert "ready" not in mgr.status()
+
+
 # --- the sampling loop, against a process that answers ---------------------
 
 # A shell stand-in for a Paper server: announces it has finished loading, then

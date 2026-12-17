@@ -27,6 +27,10 @@ const TYPE_FILTERS = [
   { value: 'import',  label: 'backups.filters.import'  }
 ]
 
+const otherServers = computed(() =>
+  serverStore.serversList.filter((s) => s.id !== serverStore.currentServerId)
+)
+
 const configsById = computed(() => {
   const map = {}
   for (const c of store.configs) map[c.id] = c
@@ -84,6 +88,8 @@ watch(
 onMounted(() => {
   if (auth.managed) return
   store.loadAll()
+  // Unmount stops polling; pick a still-running job back up on return.
+  if (store.activeJob?.active) store.startJobPolling()
 })
 
 onUnmounted(() => {
@@ -108,6 +114,15 @@ onUnmounted(() => {
           @click="store.openImportWorldModal()"
         >
           {{ $t('backups.importWorld') }}
+        </AppButton>
+        <AppButton
+          variant="ghost"
+          size="md"
+          :disabled="store.activeJob?.active"
+          :title="$t('backups.downloadZipHint')"
+          @click="store.runQuickBackup({ downloadZip: true })"
+        >
+          {{ $t('backups.downloadZip') }}
         </AppButton>
         <AppButton
           variant="primary"
@@ -247,7 +262,9 @@ onUnmounted(() => {
       :uploading="store.importUploading"
       :upload-pct="store.importUploadPct"
       :active-job="store.activeJob"
+      :servers="otherServers"
       @confirm="store.importWorld"
+      @confirm-server="store.importWorldFromServer"
       @cancel="store.closeImportWorldModal()"
       @cancel-upload="store.cancelImportUpload()"
     />

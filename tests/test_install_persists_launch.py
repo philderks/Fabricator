@@ -66,7 +66,7 @@ def test_install_writes_launch_to_storage(client, tmp_servers_root):
         success=True,
         status=InstallStatus.COMPLETED,
         message="ok",
-        details={"mc_version": "1.21.4"},
+        details={"mc_version": "1.21.4", "loader_version": "0.16.10"},
         launch=LaunchSpec(
             type="jar",
             jar="server.jar",
@@ -96,6 +96,8 @@ def test_install_writes_launch_to_storage(client, tmp_servers_root):
         "program_args": ["nogui"],
         "args_file": None,
     }
+    # The build the installer picked, so a loader update can compare against it.
+    assert persisted["loaderVersion"] == "0.16.10"
 
 
 def test_install_failure_does_not_write_launch(client, tmp_servers_root):

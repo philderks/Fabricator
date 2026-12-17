@@ -6,6 +6,12 @@ from unittest.mock import MagicMock
 import pytest
 
 
+def test_quilt_accepts_fabric_tagged_mods(tmp_path):
+    from backend.server.installer.quilt import QuiltInstaller
+
+    assert QuiltInstaller(tmp_path).modrinth_loader_facets == ["quilt", "fabric"]
+
+
 @pytest.fixture
 def fake_game_versions():
     """A representative slice of the Quilt /v3/versions/game response."""
@@ -126,6 +132,21 @@ def test_get_available_versions_flattens_loader_entries(tmp_path, fake_loader_ve
     assert raw == ["0.27.0", "0.26.4"]
     assert all(v["stable"] is True for v in versions)
     assert all(v["type"] == "release" for v in versions)
+
+
+def test_get_available_versions_sorts_stable_newest_first(tmp_path):
+    """Quilt Meta returns builds unordered; 0.24.0 must not beat 0.30.2."""
+    from backend.server.installer.quilt import QuiltInstaller
+    inst = QuiltInstaller(tmp_path)
+    unordered = ["0.20.0-beta.9", "0.24.0", "0.30.2", "0.30.10", "0.20.0-beta.1"]
+    _patch_session(inst, loader_versions=[{"loader": {"version": v}} for v in unordered])
+
+    versions = inst.get_available_versions("1.21.4")
+
+    assert [v["version"] for v in versions] == [
+        "0.30.10", "0.30.2", "0.24.0", "0.20.0-beta.9", "0.20.0-beta.1",
+    ]
+    assert [v["stable"] for v in versions] == [True, True, True, False, False]
 
 
 def test_get_available_versions_unknown_mc_returns_empty(tmp_path):
@@ -394,9 +415,10 @@ def test_install_rejects_traversal_loader_version(tmp_path):
 def test_install_passes_loader_version_to_subprocess(
     tmp_path, fake_game_versions, monkeypatch
 ):
-    """User-pinned loader_version must land in the installer CLI as
-    ``--loader-version=X.Y.Z``. Without this, the ServerCreateModal
-    selector has no effect and the installer silently picks latest.
+    """User-pinned loader_version must land in the installer CLI as the
+    positional argument after the Minecraft version. The installer has no
+    ``--loader-version`` option: given one, it prints its help, exits 0 and
+    installs nothing, so a loader swap or upgrade silently did nothing.
     """
     import subprocess
     from backend.server.installer.quilt import QuiltInstaller
@@ -415,20 +437,26 @@ def test_install_passes_loader_version_to_subprocess(
     result = inst.install("1.21.4", loader_version="0.20.0")
 
     assert result.success is True
-    assert "--loader-version=0.20.0" in captured["cmd"]
+    cmd = captured["cmd"]
+    i = cmd.index("server")
+    assert cmd[i + 1:i + 3] == ["1.21.4", "0.20.0"]
+    assert not any(arg.startswith("--loader-version") for arg in cmd)
 
 
-def test_install_without_loader_version_omits_flag(
-    tmp_path, fake_game_versions, monkeypatch
+@pytest.mark.parametrize("meta_builds,expected", [
+    # Unpinned: the newest stable build is pinned so it can be recorded.
+    (["0.20.0-beta.9", "0.30.2", "0.24.0"], "0.30.2"),
+    # Quilt Meta unreachable: the installer picks itself, nothing to record.
+    (None, None),
+])
+def test_install_without_loader_version_pins_newest_stable(
+    tmp_path, fake_game_versions, monkeypatch, meta_builds, expected
 ):
-    """Default path (loader_version=None) must NOT inject --loader-version=...
-    — preserves the existing 'latest stable loader' behaviour where the
-    Quilt installer auto-selects.
-    """
     import subprocess
     from backend.server.installer.quilt import QuiltInstaller
     inst = QuiltInstaller(tmp_path)
-    _patch_session(inst, game_versions=fake_game_versions)
+    loader_versions = [{"loader": {"version": v}} for v in meta_builds] if meta_builds else None
+    _patch_session(inst, game_versions=fake_game_versions, loader_versions=loader_versions)
 
     captured = {}
 
@@ -442,7 +470,10 @@ def test_install_without_loader_version_omits_flag(
     result = inst.install("1.21.4")
 
     assert result.success is True
-    assert not any(arg.startswith("--loader-version=") for arg in captured["cmd"])
+    cmd = captured["cmd"]
+    after_mc = cmd[cmd.index("server") + 2]
+    assert after_mc == (expected or "--download-server")
+    assert result.details["loader_version"] == expected
 
 
 def test_install_rejects_shell_metachar_loader_version(tmp_path):

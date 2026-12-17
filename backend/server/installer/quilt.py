@@ -56,6 +56,12 @@ class QuiltInstaller(InstallerBase):
         return "quilt"
 
     @property
+    def modrinth_loader_facets(self) -> List[str]:
+        # Quilt runs Fabric mods, and most are tagged only "fabric" on Modrinth
+        # (fabric-api, sodium, ferritecore have no "quilt" releases at all).
+        return ["quilt", "fabric"]
+
+    @property
     def requires_java_for_install(self) -> bool:
         return True
 
@@ -99,6 +105,8 @@ class QuiltInstaller(InstallerBase):
         except requests.RequestException:
             # 404 for unsupported MC, network error, etc. — empty list.
             return []
+        if not isinstance(payload, list):
+            return []
 
         out: List[Dict[str, Any]] = []
         for entry in payload:
@@ -106,11 +114,15 @@ class QuiltInstaller(InstallerBase):
             version = loader.get("version")
             if not version:
                 continue
+            stable = "-" not in version  # e.g. 0.20.0-beta.9
             out.append({
                 "version": version,
-                "stable": True,
-                "type": "release",
+                "stable": stable,
+                "type": "release" if stable else "beta",
             })
+        # Quilt Meta lists builds in no useful order (0.20 betas before 0.30.2),
+        # so sort like NeoForge: stable first, then newest first.
+        out.sort(key=lambda v: (not v["stable"], [-int(n) for n in re.findall(r"\d+", v["version"])]))
         return out
 
     # ---------- Install ----------
@@ -229,6 +241,12 @@ class QuiltInstaller(InstallerBase):
         # so this is the trust-boundary check that closes the S5 vector.
         try:
             mc_version = validate_version_token(mc_version, field_name="mc_version")
+            if loader_version is None:
+                # Pin the newest stable build ourselves so it can be recorded:
+                # the installer never reports its own pick. If Quilt Meta is
+                # unreachable, the installer still chooses, as before.
+                builds = self.get_available_versions(mc_version)
+                loader_version = builds[0]["version"] if builds else None
             if loader_version is not None:
                 loader_version = validate_version_token(
                     loader_version, field_name="loader_version"
@@ -283,11 +301,12 @@ class QuiltInstaller(InstallerBase):
         installer_cmd = [
             java_cmd, "-jar", str(installer_jar),
             "install", "server", mc_version,
-            "--download-server",
-            f"--install-dir={install_dir}",
         ]
         if loader_version is not None:
-            installer_cmd.append(f"--loader-version={loader_version}")
+            # Positional: the installer has no --loader-version option, and on
+            # an unknown option it prints its help and still exits 0.
+            installer_cmd.append(loader_version)
+        installer_cmd += ["--download-server", f"--install-dir={install_dir}"]
         try:
             completed = run_subprocess_streaming(
                 installer_cmd,
@@ -351,6 +370,8 @@ class QuiltInstaller(InstallerBase):
             server_jar=launch_jar,
             details={
                 "mc_version": mc_version,
+                # None when the Quilt installer chose the build itself.
+                "loader_version": loader_version,
                 "installer_version": installer_version,
                 "launch_jar": str(launch_jar),
                 "install_path": str(self.install_path),

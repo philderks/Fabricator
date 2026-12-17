@@ -54,6 +54,7 @@
   },
   "status": {
     "running": "Running",
+    "starting": "Starting",
     "stopped": "Stopped",
     "pending": "Install Required",
     "installing": "Installing",
@@ -884,6 +885,8 @@
     "schedules": "Schedules",
     "importWorld": "Import world",
     "quickBackup": "Quick backup",
+    "downloadZip": "Download as .zip",
+    "downloadZipHint": "Back up the whole server and download it as a .zip",
     "polling": "polling…",
     "retainedTitle": "Archive files retained on disk",
     "retainedText": "Deleted {name} kept {n} archive file on disk: | Deleted {name} kept {n} archive files on disk:",
@@ -1003,7 +1006,7 @@
       "start": "Start quick backup"
     },
     "import": {
-      "intro": "Upload a world archive ({zip}, {tar}, {targz}) to replace this server's active world. Both multiplayer worlds and singleplayer saves are accepted — singleplayer saves are converted to the server layout automatically.",
+      "intro": "Replace this server's active world with an uploaded archive ({zip}, {tar}, {targz}) or a copy of another server's world. Multiplayer worlds and singleplayer saves both work and are converted to this server's layout automatically.",
       "warning": "{headsUp} The server is stopped for the import and its current world is {replaced}. A safety snapshot of the existing world is taken first, so you can restore it from the snapshots list if needed.",
       "headsUp": "Heads up.",
       "replaced": "replaced",
@@ -1013,7 +1016,14 @@
       "importing": "Importing…",
       "confirm": "Import & replace world",
       "badType": "Please choose a .zip, .tar, .tar.gz or .tgz archive.",
-      "chooseFile": "Choose a world archive to import."
+      "chooseFile": "Choose a world archive to import.",
+      "source": "Import from",
+      "sourceUpload": "Upload a file",
+      "sourceServer": "Another server",
+      "server": "Source server",
+      "chooseServer": "Choose a server to copy the world from.",
+      "noOtherServers": "There are no other servers to copy from.",
+      "serverHint": "The source server's world is copied, not moved. If it is running, it is saved first and keeps running. It can't run a newer Minecraft version than this server."
     },
     "restore": {
       "title": "Restore snapshot",
@@ -1052,6 +1062,8 @@
       "quickNoJobId": "Quick backup did not return a job id",
       "quickStarted": "Quick backup started",
       "quickStartFailed": "Failed to start quick backup",
+      "zipStarted": "Preparing server download…",
+      "zipReady": "Backup done, your .zip download starts shortly",
       "importNoJobId": "World import did not return a job id",
       "importStarted": "World import started",
       "importFailed": "Failed to import world",
@@ -1278,14 +1290,34 @@
       "title": "Minecraft version upgrade",
       "targetLabel": "Target Minecraft version",
       "current": "Upgrade {version}",
-      "description": "Fabricator creates a full backup, stops the server, and installs the selected Vanilla or Paper release. Downgrades are blocked.",
+      "description": "Fabricator creates a full backup, stops the server, and installs the selected release. Downgrades are blocked.",
       "working": "Working: {phase}",
       "submit": "Upgrade server",
       "confirm": "Create a full backup and upgrade {name} from {from} to {to}? Downgrades are not supported; restore the new backup if you need to go back.",
       "started": "Upgrade started. Fabricator is creating a full backup before replacing the server version.",
       "done": "Server upgraded to {version}. Your pre-upgrade backup is ready to restore if needed.",
       "failed": "The server upgrade failed. Your pre-upgrade backup is available for restore.",
-      "startFailed": "Could not start the server upgrade."
+      "startFailed": "Could not start the server upgrade.",
+      "loader": {
+        "title": "Loader update",
+        "targetLabel": "Target loader version",
+        "current": "Update loader {version}",
+        "description": "Fabricator creates a full backup, stops the server, and installs the selected loader build for the same Minecraft version. Your mods are left as they are.",
+        "submit": "Update loader",
+        "confirm": "Create a full backup and update the loader of {name} from {from} to {to}? Restore the new backup if you need to go back."
+      },
+      "modded": {
+        "description": "Fabricator checks every mod on Modrinth first and shows you what will change. Then it creates a full backup, installs the loader for the new version and updates your mods. If anything fails, the backup is restored automatically.",
+        "title": "Upgrade to Minecraft {version}?",
+        "message": "Fabricator will install {loader} {build} and move your mods to the new version.",
+        "backupNote": "A full backup is created first. Downgrades are not supported; restore that backup if you need to go back.",
+        "noBuild": "{n} mod has no release for {version} and will be disabled | {n} mods have no release for {version} and will be disabled",
+        "unknown": "{n} mod is not on Modrinth, so it can't be checked, and will be disabled | {n} mods are not on Modrinth, so they can't be checked, and will be disabled",
+        "updates": "{n} mod will be updated | {n} mods will be updated",
+        "dependencies": "{n} new dependency will be installed | {n} new dependencies will be installed",
+        "compatible": "{n} mod already works on {version} | {n} mods already work on {version}",
+        "confirmDisable": "Disable {n} mod and upgrade | Disable {n} mods and upgrade"
+      }
     },
     "mode": {
       "title": "Mode",

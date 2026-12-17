@@ -31,7 +31,7 @@ NOISE = "noise"
 DEFAULT_TICK_RATE = 20.0
 
 # Loaders whose Bukkit lineage gives them the Spigot ``tps`` command.
-_PAPER_FAMILY = frozenset({"paper", "folia", "purpur", "pufferfish", "spigot", "bukkit", "craftbukkit"})
+PAPER_FAMILY = frozenset({"paper", "folia", "purpur", "pufferfish", "spigot", "bukkit", "craftbukkit"})
 
 # Vanilla-family loaders: no TPS command of their own, so they inherit whatever
 # vanilla ships — i.e. ``/tick query`` from 1.20.3 onward and nothing before it.
@@ -130,7 +130,7 @@ def probe_for(loader: Optional[str], version: Optional[str]) -> Optional[TpsProb
     if not name:
         return None
 
-    if name in _PAPER_FAMILY:
+    if name in PAPER_FAMILY:
         return TpsProbe(command="tps", kind="paper")
 
     if name == "forge":

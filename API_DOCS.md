@@ -162,6 +162,9 @@ root. A copy follows symlinks, so it never shares files with the original
 
 Single server, augmented with runtime state. `404` if unknown.
 
+While the server runs, `runtime.ready` is `false` until the console logs `Done (...)`, then `true`.
+`status` is `running` the whole time.
+
 While the server runs, `runtime.ram` holds the process's resident memory:
 
 ```json
@@ -871,6 +874,15 @@ the `X-Filename` header.
 **Response (202):** `{ "success": true, "job_id": "..." }`
 **Errors:** `400` empty upload or invalid archive · `413` upload exceeds the limit
 (`FABRICATOR_MAX_WORLD_UPLOAD_BYTES`)
+
+#### `POST /api/servers/<server_id>/world-import/from-server`
+
+Replace the server's active world with a copy of another server's world. Body:
+`{ "sourceServerId": "..." }`. A running source is saved (`save-all flush`) and copied while it keeps
+running; the import itself runs like an upload (safety snapshot, stop and restart, layout conversion).
+
+**Response (202):** `{ "success": true, "job_id": "..." }`
+**Errors:** `400` missing or same server, source has no world yet · `404` unknown source server
 
 #### `GET /api/backup-jobs/<job_id>`
 

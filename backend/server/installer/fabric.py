@@ -84,7 +84,9 @@ class FabricInstaller(InstallerBase):
                 )
             
             response.raise_for_status()
-            return response.json()
+            # Per-MC entries nest the build under "loader"; flatten to the
+            # {version, stable} shape every other loader returns.
+            return [entry.get("loader", entry) for entry in response.json()]
         except requests.RequestException:
             logger.exception("Failed to fetch Fabric loader versions")
             return []
@@ -133,15 +135,11 @@ class FabricInstaller(InstallerBase):
         
         # Versions are sorted by preference, first stable one is best
         for version in versions:
-            loader = version.get("loader", {})
-            if loader.get("stable", False):
-                return loader.get("version")
-        
+            if version.get("stable", False):
+                return version.get("version")
+
         # Fallback to first version if no stable found
-        if versions:
-            return versions[0].get("loader", {}).get("version")
-        
-        return None
+        return versions[0].get("version")
 
     def _get_server_jar_url(
         self,

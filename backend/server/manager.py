@@ -85,8 +85,11 @@ class ServerManager:
     _ANSI_RE = re.compile(r'\x1b\[[0-9;]*m')
     # "Done (12.345s)! For help, type "help"" — the world is loaded and the
     # console accepts commands. Same prefix anchoring as the player patterns so
-    # chat cannot fake it.
-    _SERVER_READY_RE = re.compile(_LOG_PREFIX + r'Done \(')
+    # chat cannot fake it. Minecraft before 1.7 logs "2013-11-17 10:54:41 [INFO] "
+    # instead, with an extra "[Minecraft-Server] " on Forge.
+    _SERVER_READY_RE = re.compile(
+        r'(?:' + _LOG_PREFIX + r'|^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \[INFO\] (?:\[[^\]]*\] )?)Done \('
+    )
     # The prefix on its own, used to split a line into prefix + message body
     # before reading it as a TPS reply.
     _LOG_LINE_RE = re.compile(_LOG_PREFIX)
@@ -384,7 +387,8 @@ class ServerManager:
                             del buffer[: len(buffer) - self.MAX_LOG_LINES]
                         if is_stdout:
                             self._stdout_total += 1
-                if is_stdout and not self._ready_event.is_set() and self._SERVER_READY_RE.search(clean):
+                # Either stream: old versions may log to stderr.
+                if not self._ready_event.is_set() and self._SERVER_READY_RE.search(clean):
                     self._ready_event.set()
                 join_match = self._PLAYER_JOIN_RE.search(clean)
                 if join_match:
@@ -867,6 +871,11 @@ class ServerManager:
             tps_value = self._tps
             tps_at = self._tps_at
         if running:
+            # False while the world loads. Display only: "status" stays "running"
+            # because backups, players and mods act on the live process.
+            # shortcut: a custom log format hides the "Done (" line and keeps
+            # this False, add a fallback if anyone runs into it.
+            status["ready"] = self._ready_event.is_set()
             # Whether this server can report a tick rate at all, so the UI can
             # say "n/a" for an old vanilla/Fabric server instead of showing a
             # perpetual "—" that looks like a bug.

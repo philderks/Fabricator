@@ -44,7 +44,9 @@ from backend.backups import (
     storage,
     world_import,
 )
+from backend.server import storage as server_storage
 from backend.server.registry import get_server_process_registry
+from backend.server.upgrade import UpgradeError, _release_version_key
 from backend.utils.routes import require_server
 from backend.utils.strings import bool_from_str
 
@@ -367,6 +369,51 @@ def import_world(server_id, server):
 
     job_id = world_import.run_world_import_async(
         server_id, temp_path, original_name=safe_display
+    )
+    return jsonify({"success": True, "job_id": job_id}), 202
+
+
+@backups_bp.route("/servers/<server_id>/world-import/from-server", methods=["POST"])
+@require_server
+def import_world_from_server(server_id, server):
+    """Replace this server's world with a copy of another server's world.
+
+    Body: ``{"sourceServerId": "..."}``. Runs the same async import as an
+    upload (safety snapshot, stop/restart, layout conversion) and polls the
+    same way.
+    """
+    payload = request.get_json(silent=True) or {}
+    source_id = str(payload.get("sourceServerId") or "").strip()
+    if not source_id or source_id == server_id:
+        return jsonify({"error": "Choose another server to copy the world from"}), 400
+    source = server_storage.get_server(source_id)
+    if not source:
+        return jsonify({"error": "Source server not found"}), 404
+    level = (source.get("levelName") or "world").strip() or "world"
+    try:
+        source_root = get_server_process_registry().resolve_install_path(source)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    if not (source_root / level / "level.dat").is_file():
+        return jsonify({"error": "The source server has no world yet. Start it once first."}), 400
+    source_version = str(source.get("version") or "")
+    target_version = str(server.get("version") or "")
+    try:
+        too_new = _release_version_key(source_version) > _release_version_key(target_version)
+    except UpgradeError:
+        too_new = False  # snapshots and unknown versions: leave it to Minecraft
+    if too_new:
+        return jsonify({"error": (
+            f"{source.get('name') or source_id} runs Minecraft {source_version}, newer than "
+            f"this server's {target_version}. Minecraft can't load a world in an older "
+            "version, so upgrade this server first."
+        )}), 400
+
+    job_id = world_import.run_world_import_async(
+        server_id,
+        None,
+        original_name=source.get("name") or source_id,
+        source_server_id=source_id,
     )
     return jsonify({"success": True, "job_id": job_id}), 202
 

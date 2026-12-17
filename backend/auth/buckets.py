@@ -119,6 +119,7 @@ _NEVER = [
     ("POST", "/api/servers/<server_id>/snapshots/<snapshot_id>/restore"),
     ("DELETE", "/api/servers/<server_id>/snapshots/<snapshot_id>"),
     ("POST", "/api/servers/<server_id>/world-import"),
+    ("POST", "/api/servers/<server_id>/world-import/from-server"),
     # settings (unfiltered record merge + server.properties rewrite)
     ("PUT", "/api/servers/<server_id>/settings"),
     # backup schedule / quick (caller-chosen storagePath write-location)
@@ -141,6 +142,8 @@ _NEVER = [
     # full-server migration is intentionally UI-only until a dedicated MCP tool
     # can present its backup and rollback contract.
     ("POST", "/api/servers/<server_id>/upgrade"),
+    # The mod check that precedes a modded upgrade; UI-only with it.
+    ("GET", "/api/servers/<server_id>/upgrade/preflight"),
     # modpack install (can plant files including an @args_file)
     ("POST", "/api/modrinth/modpack/<project_id>/install"),
     # .mrpack upload surface: the caller supplies the archive outright, so the
