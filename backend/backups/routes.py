@@ -46,6 +46,7 @@ from backend.backups import (
 )
 from backend.server import storage as server_storage
 from backend.server.registry import get_server_process_registry
+from backend.server.upgrade import UpgradeError, _release_version_key
 from backend.utils.routes import require_server
 from backend.utils.strings import bool_from_str
 
@@ -395,6 +396,18 @@ def import_world_from_server(server_id, server):
         return jsonify({"error": str(exc)}), 400
     if not (source_root / level / "level.dat").is_file():
         return jsonify({"error": "The source server has no world yet. Start it once first."}), 400
+    source_version = str(source.get("version") or "")
+    target_version = str(server.get("version") or "")
+    try:
+        too_new = _release_version_key(source_version) > _release_version_key(target_version)
+    except UpgradeError:
+        too_new = False  # snapshots and unknown versions: leave it to Minecraft
+    if too_new:
+        return jsonify({"error": (
+            f"{source.get('name') or source_id} runs Minecraft {source_version}, newer than "
+            f"this server's {target_version}. Minecraft can't load a world in an older "
+            "version, so upgrade this server first."
+        )}), 400
 
     job_id = world_import.run_world_import_async(
         server_id,

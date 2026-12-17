@@ -146,7 +146,7 @@ function onCancel() {
           :disabled="busy || !props.servers.length"
         >
           <option value="" disabled>{{ props.servers.length ? $t('backups.import.chooseServer') : $t('backups.import.noOtherServers') }}</option>
-          <option v-for="s in props.servers" :key="s.id" :value="s.id">{{ s.name || s.id }}</option>
+          <option v-for="s in props.servers" :key="s.id" :value="s.id">{{ s.name || s.id }}{{ s.version ? ` (${s.version})` : '' }}</option>
         </select>
         <span class="import-world-modal__hint">{{ $t('backups.import.serverHint') }}</span>
       </div>
@@ -162,7 +162,7 @@ function onCancel() {
           :disabled="busy"
           @change="onFileChange"
         />
-        <span v-if="file" class="import-world-modal__hint">
+        <span v-if="file" class="import-world-modal__hint import-world-modal__hint--mono">
           {{ file.name }} · {{ fileSizeLabel }}
         </span>
       </div>
@@ -294,6 +294,9 @@ function onCancel() {
 .import-world-modal__hint {
   font-size: var(--text-xs);
   color: var(--text-muted);
+}
+
+.import-world-modal__hint--mono {
   font-family: var(--font-mono);
 }
 

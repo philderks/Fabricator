@@ -1023,7 +1023,7 @@
       "server": "Source server",
       "chooseServer": "Choose a server to copy the world from.",
       "noOtherServers": "There are no other servers to copy from.",
-      "serverHint": "The source server's world is copied, not moved. If it is running, it is saved first and keeps running."
+      "serverHint": "The source server's world is copied, not moved. If it is running, it is saved first and keeps running. It can't run a newer Minecraft version than this server."
     },
     "restore": {
       "title": "Restore snapshot",

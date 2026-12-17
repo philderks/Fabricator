@@ -618,6 +618,12 @@ def test_route_from_server_validates_and_starts_job(client, env, monkeypatch):
     assert client.post(url, json={"sourceServerId": "srv_rt"}).status_code == 400
     assert client.post(url, json={"sourceServerId": "nope"}).status_code == 404
     assert client.post(url, json={"sourceServerId": "srv_empty"}).status_code == 400
+    _add_server(env["tmp"], "srv_newer", "fabric", {"world/level.dat": "x"})
+    servers = json.loads((env["tmp"] / "servers.json").read_text(encoding="utf-8"))
+    servers[-1]["version"] = "26.4"  # target srv_rt runs 1.20.1
+    (env["tmp"] / "servers.json").write_text(json.dumps(servers), encoding="utf-8")
+    resp = client.post(url, json={"sourceServerId": "srv_newer"})
+    assert resp.status_code == 400 and "newer" in resp.get_json()["error"]
 
     resp = client.post(url, json={"sourceServerId": "srv_src"})
     assert resp.status_code == 202, resp.get_json()
