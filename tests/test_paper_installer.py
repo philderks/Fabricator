@@ -81,6 +81,18 @@ def test_get_minecraft_versions_newest_first_and_stability(tmp_path):
     assert stability["1.21.4-rc1"] is False  # prerelease marked non-stable
 
 
+def test_year_based_releases_are_stable(tmp_path):
+    from backend.server.installer.papermc import PaperInstaller
+    inst = PaperInstaller(tmp_path)
+    _patch_session(
+        inst,
+        versions_map={"26.4": ["26.4", "26.4-rc-1"], "1.21": ["1.21.11"]},
+        builds=[],
+    )
+    stability = {v["version"]: v["stable"] for v in inst.get_minecraft_versions()}
+    assert stability == {"26.4": True, "26.4-rc-1": False, "1.21.11": True}
+
+
 def test_get_minecraft_versions_sorts_shuffled_input(tmp_path):
     """Ordering must not depend on the API's list order."""
     from backend.server.installer.papermc import PaperInstaller
