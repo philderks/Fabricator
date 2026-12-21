@@ -25,6 +25,16 @@ export function formatTimestamp(iso) {
   return date.toLocaleString()
 }
 
+/** "42s", "5m", "3h 12m", "2d 4h", as the backend's _format_uptime writes it. */
+export function formatUptime(seconds) {
+  if (seconds < 60) return `${seconds}s`
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h ${minutes % 60}m`
+  return `${Math.floor(hours / 24)}d ${hours % 24}h`
+}
+
 export function formatFileSize(bytes) {
   if (!Number.isFinite(bytes)) {
     return '—'

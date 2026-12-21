@@ -12,6 +12,7 @@ Errors are consistently `{"error": "<message>"}`. Anything under `/api` not list
 
 - [Authentication](#authentication)
 - [Health](#health)
+- [Public status page](#public-status-page)
 - [Servers](#servers)
 - [Server files](#server-files)
 - [Mods](#mods)
@@ -43,8 +44,9 @@ route requires an authenticated session except the ones listed below.
 - **Disabled** — `FABRICATOR_DISABLE_AUTH=1`. The gate passes everything through.
 - **Setup mode** — auth is enabled but no credential exists yet. The app boots locked and only
   serves `POST /api/auth/setup`, `GET /api/auth/status` and `GET /api/health` until a password is set.
-- **Configured** — normal login. Public routes are `POST /api/auth/login`, `GET /api/auth/status`
-  and `GET /api/health`; everything else needs the session cookie.
+- **Configured** — normal login. Public routes are `POST /api/auth/login`, `GET /api/auth/status`,
+  `GET /api/health` and the opt-in [`GET /api/public/status`](#public-status-page); everything else
+  needs the session cookie.
 
 Unauthenticated requests get `401 {"error": "authentication required"}` (or `{"error": "setup required"}`
 in setup mode). The session cookie is HttpOnly, SameSite=Lax, and lives for 7 days.
@@ -93,6 +95,80 @@ Clears the session. **Response (200):** `{ "authenticated": false }`
 #### `GET /api/health`
 
 **Response (200):** `{ "healthy": true }`
+
+---
+
+## Public status page
+
+An opt-in page at `/status`. Nothing is public until the page is switched on **and** a server is
+added to it. Managed mode disables the feature: the public route answers `404`, the others `403`.
+
+#### `GET /api/public/status`
+
+The only data route that needs no login. It takes no parameters and answers `404` while the page is
+off. In setup mode it is locked like everything else (`401`).
+
+**Response (200):**
+```json
+{
+  "title": "Server status",
+  "servers": [
+    {
+      "name": "Survival",
+      "status": "running",
+      "uptimeSeconds": 5400,
+      "playersOnline": 1,
+      "playersMax": 20,
+      "motd": "§aWelcome",
+      "version": "1.21.4",
+      "loader": "paper",
+      "playerNames": ["Notch"],
+      "resources": { "cpuPercent": 12, "ramPercent": 48, "tps": 20.0 },
+      "address": "play.example.com",
+      "icon": "data:image/png;base64,..."
+    }
+  ],
+  "generatedAt": "2026-01-01T12:00:00.000000Z"
+}
+```
+
+- Servers come in the panel's order. `status` is the panel's status, so a server that is still
+  loading its world reads `starting`. `uptimeSeconds` is `null` unless it is `running`.
+- `playerNames`, `resources`, `address` and `icon` are left out when they are switched off, empty or
+  missing (icons over 64 KB are left out too).
+- `cpuPercent` is the share of the whole host and `ramPercent` the share of the server's configured
+  maximum, both capped at 100. Any `resources` value is `null` when there is no reading.
+- The response is built once per 10 seconds and sent with `Cache-Control: public, max-age=10`
+  (`private` for a logged-in browser, whose session cookie is renewed on the response). Changing the
+  settings below drops the stored response.
+
+#### `GET /api/status-page`
+
+**Response (200):** `{ "enabled": false, "title": "" }`. An empty title shows as "Server status".
+
+#### `PUT /api/status-page`
+
+**Body:** any of `enabled` (boolean) and `title` (string, up to 100 characters). Stored in
+`status-page.json` next to `servers.json`.
+
+**Response (200):** all settings, as in `GET` · **Errors:** `400` invalid or unknown setting
+
+#### `PUT /api/servers/<server_id>/status-page`
+
+What the page shows of one server. Can be changed while the server is running. `GET
+/api/servers/<server_id>` returns the stored values as `statusPage`, absent until the first save.
+
+**Body:** any of these; fields left out keep their value.
+
+| Field | Default | |
+|---|---|---|
+| `show` | `false` | List the server on the page |
+| `showPlayerNames` | `false` | Publish who is online; the count is always shown |
+| `showResources` | `true` | Publish CPU, RAM and TPS |
+| `address` | `""` | Connect address: hostname or IP, optionally with `:port`, up to 100 characters |
+| `displayName` | `""` | Public name, up to 100 characters; empty uses the server name |
+
+**Response (200):** all five options · **Errors:** `400` invalid or unknown option · `404` unknown server
 
 ---
 
@@ -1640,6 +1716,8 @@ pytest
 
 - **Authentication**: single-operator password login, enabled by default; disable with
   `FABRICATOR_DISABLE_AUTH=1`. The `/api/` gate is default-deny.
+- **Public status page**: `GET /api/public/status` is the only unauthenticated data route. It is off
+  by default and built from a fixed list of fields, never from the server record.
 - **CORS**: explicit allowlist only — `*` is rejected at startup.
 - **Path traversal**: file, mod and backup paths are resolved and rejected if they escape the
   server's install directory.
@@ -1719,10 +1797,10 @@ token list; the `<secret>` half is what is never shown again.
 | `manage` | Everything `read` can do, plus start / stop / restart, re-install the configured loader, install or update a mod by Modrinth ID, and remove, enable or disable installed mods. |
 
 Every `/api` route is classified into exactly one of three buckets, and the classification is
-enforced by the panel itself, not by the client: **36 read**, **8 manage**, **80 never**. Routes in
+enforced by the panel itself, not by the client: **36 read**, **8 manage**, **84 never**. Routes in
 the `never` bucket are refused for **every** token regardless of scope — the console, scheduled
 commands, all file read
-and write routes, server settings, JVM flag presets, autostart, server create and delete, Java installation, the
+and write routes, server settings, JVM flag presets, the status page and its settings, autostart, server create and delete, Java installation, the
 self-updater, playit, backup restore/download/delete, world import, whole-modpack install (including
 the `.mrpack` upload routes), all player administration (bans, kicks, ops, whitelist), the
 player-data reads (they contain player names, UUIDs, IP addresses and saved player data), and the token-management

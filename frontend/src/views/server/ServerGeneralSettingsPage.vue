@@ -7,6 +7,8 @@ import JavaManagerPanel from '../../components/settings/JavaManagerPanel.vue'
 import McpPanel from '../../components/settings/McpPanel.vue'
 import ChangePasswordPanel from '../../components/settings/ChangePasswordPanel.vue'
 import PasswordTogglePanel from '../../components/settings/PasswordTogglePanel.vue'
+import ServerStatusPagePanel from '../../components/settings/ServerStatusPagePanel.vue'
+import StatusPagePanel from '../../components/settings/StatusPagePanel.vue'
 import { useAuthStore } from '../../stores/auth'
 import { useServerStore } from '../../stores/server'
 import { usePreferencesStore } from '../../stores/preferences'
@@ -234,6 +236,10 @@ onMounted(async () => {
     </Panel>
 
     <JavaManagerPanel v-if="activeSection === 'java'" />
+
+    <StatusPagePanel v-if="activeSection === 'status-page'" />
+
+    <ServerStatusPagePanel v-if="activeSection === 'status-page' && hasServer" />
 
     <McpPanel v-if="activeSection === 'mcp'" />
 
