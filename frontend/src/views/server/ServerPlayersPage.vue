@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import PlayerDataModal from '../../components/modals/PlayerDataModal.vue'
 import IpBansPanel from '../../components/players/IpBansPanel.vue'
 import PlayerAvatar from '../../components/players/PlayerAvatar.vue'
 import StatCard from '../../components/ui/StatCard.vue'
@@ -8,6 +9,7 @@ import ToggleRow from '../../components/ui/ToggleRow.vue'
 import { usePlayersStore } from '../../stores/players'
 import { useServerStore } from '../../stores/server'
 import { useToast } from '../../composables/useToast'
+import { relativeTime } from '../../utils/format'
 import { t } from '../../i18n'
 
 const store = usePlayersStore()
@@ -27,6 +29,7 @@ watch(
   () => serverStore.currentServerId,
   (id, oldId) => {
     if (!id || id === oldId) return
+    showPlayerData.value = false
     store.stopOnlinePolling()
     store.resetState()
     store.loadAll().then(() => {
@@ -56,16 +59,6 @@ function parseLastSeen(iso) {
   if (!iso) return null
   const d = new Date(iso)
   return Number.isNaN(d.getTime()) ? null : d
-}
-
-function relativeTime(date) {
-  if (!date || Number.isNaN(date.getTime())) return ''
-  const m = Math.max(0, Math.floor((Date.now() - date.getTime()) / 60000))
-  if (m < 1) return t('players.justNow')
-  if (m < 60) return t('players.minutesAgo', { n: m })
-  const h = Math.floor(m / 60)
-  if (h < 24) return t('players.hoursAgo', { n: h })
-  return t('players.daysAgo', { n: Math.floor(h / 24) })
 }
 
 // Merge every player we know about — known players plus anyone with a role
@@ -267,6 +260,16 @@ async function addPlayer(action) {
   }
 }
 
+// ── Saved player data ───────────────────────────────────────────────────────
+// The player outlives `show` so the modal keeps its content while it fades out.
+const dataPlayer = ref(null)
+const showPlayerData = ref(false)
+
+function openPlayerData(p) {
+  dataPlayer.value = p
+  showPlayerData.value = true
+}
+
 // ── Whitelist enforcement settings ──────────────────────────────────────────
 function onToggleActive(value) {
   safe(() => store.toggleWhitelistActive(value))
@@ -356,7 +359,14 @@ function onToggleEnforce(value) {
         <PlayerAvatar :name="p.name" :uuid="p.uuid" :offline-mode="!store.onlineMode" :size="28" />
 
         <div class="player-row__main">
-          <span class="player-row__name">{{ p.name }}</span>
+          <button
+            v-if="p.uuid"
+            class="player-row__name player-row__name--link"
+            type="button"
+            :title="$t('players.data.open', { name: p.name })"
+            @click="openPlayerData(p)"
+          >{{ p.name }}</button>
+          <span v-else class="player-row__name">{{ p.name }}</span>
           <span class="player-row__when">{{ p.isOnline ? $t('players.online') : (relativeTime(p.lastSeen) || $t('players.neverSeen')) }}</span>
         </div>
 
@@ -413,6 +423,14 @@ function onToggleEnforce(value) {
     </ul>
 
     <IpBansPanel />
+
+    <PlayerDataModal
+      :show="showPlayerData"
+      :server-id="serverStore.currentServerId || ''"
+      :uuid="dataPlayer?.uuid"
+      :name="dataPlayer?.name"
+      @close="showPlayerData = false"
+    />
   </div>
 </template>
 
@@ -577,6 +595,17 @@ function onToggleEnforce(value) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.player-row__name--link {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+.player-row__name--link:hover { color: var(--primary); }
 
 .player-row__when {
   font-size: var(--text-xs);
