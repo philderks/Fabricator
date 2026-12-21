@@ -900,6 +900,39 @@
     "makeOperator": "Make operator",
     "forget": "Remove",
     "forgetHint": "Remove from the list (clears the name from usercache.json). Their world data is kept, and they reappear if they join again.",
+    "data": {
+      "open": "View saved data of {name}",
+      "loading": "Loading player data…",
+      "loadFailed": "Failed to load player data",
+      "none": "No saved data yet. It appears once this player has joined and the server has saved.",
+      "saved": "Saved {when}",
+      "onlineNote": "This player is online. The data is from the last save and may be a few minutes old.",
+      "health": "Health",
+      "food": "Food",
+      "saturation": "Saturation",
+      "xpLevel": "XP level",
+      "gameMode": "Game mode",
+      "gameModes": {
+        "survival": "Survival",
+        "creative": "Creative",
+        "adventure": "Adventure",
+        "spectator": "Spectator"
+      },
+      "position": "Position",
+      "respawn": "Respawn point",
+      "respawnNotSet": "Not set",
+      "equipment": "Equipment",
+      "slots": {
+        "head": "Head",
+        "chest": "Chest",
+        "legs": "Legs",
+        "feet": "Feet",
+        "offhand": "Offhand"
+      },
+      "inventory": "Inventory",
+      "hotbar": "Hotbar",
+      "enderChest": "Ender chest"
+    },
     "ipBans": {
       "title": "IP bans ({n})",
       "toastTitle": "IP Bans",

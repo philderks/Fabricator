@@ -10,6 +10,7 @@ from backend.server import storage
 from backend.server.players import files as players_files
 from backend.server.players import lastseen as players_lastseen
 from backend.server.players import live as players_live
+from backend.server.players import playerdata as players_playerdata
 from backend.server.players import service as players_service
 from backend.server.players.mojang import MojangUnavailable, PlayerNotFound
 from backend.server.registry import get_server_process_registry
@@ -117,6 +118,41 @@ def get_state(server_id, server):
 @require_server
 def get_online(server_id, server):
     return jsonify(players_live.list_online(_registry(), server))
+
+
+@players_bp.route("/servers/<server_id>/players/<uuid>/data", methods=["GET"])
+@require_server
+def get_player_data(server_id, server, uuid):
+    if not players_lastseen.is_valid_uuid(uuid):
+        return jsonify({"error": "Invalid player UUID"}), 400
+    uuid = uuid.lower()  # Minecraft names the files in lowercase
+    registry = _registry()
+    try:
+        install_path = registry.resolve_install_path(server)
+        level_name = players_lastseen.read_level_name(install_path, server)
+        data = players_playerdata.load_player_data(install_path, level_name, uuid)
+    except (ValueError, OSError, players_playerdata.PlayerDataError) as exc:
+        # The cause can name host paths, so it goes to the log, not the client.
+        logger.warning("Could not read player data on server %s: %s", server_id, exc.__cause__ or exc)
+        return jsonify({"error": "The saved player data could not be read"}), 422
+    if data is None:
+        return jsonify({"error": "No saved data for this player yet"}), 404
+    return jsonify({**data, "online": _is_online(registry, server, install_path, uuid)})
+
+
+def _is_online(registry, server, install_path: Path, uuid: str) -> bool:
+    # Online players are tracked by name and often have no UUID yet, so also
+    # match by the name usercache.json holds for this UUID.
+    usercache = players_files.read_json_list(install_path, players_service.USERCACHE_FILE)
+    names = {
+        str(entry.get("name")).lower()
+        for entry in usercache
+        if str(entry.get("uuid")).lower() == uuid
+    }
+    return any(
+        str(player["uuid"]).lower() == uuid or player["name"].lower() in names
+        for player in players_live.list_online(registry, server)
+    )
 
 
 # ---------- whitelist -------------------------------------------------

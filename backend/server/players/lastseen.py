@@ -7,14 +7,15 @@ faithful "last seen" than ``usercache.json``'s ``expiresOn``, which is a
 30-day cache TTL: it also advances on admin name-lookups (whitelist/op/ban of
 a never-joined player on a running server) and never moves on logout.
 
-Scope: the ``level-name`` reader here exists ONLY for this last-seen path. It
-is deliberately not wired into the backup code's world-dir model
-(``backups.service._level_dirs``) — reconciling those is a separate issue.
+Scope: the ``level-name`` reader here exists ONLY for locating player files
+(last-seen, and the data view in ``playerdata.py``). It is deliberately not
+wired into the backup code's world-dir model (``backups.service._level_dirs``)
+— reconciling those is a separate issue.
 """
 import logging
 import re
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from backend.utils.strings import unescape_properties_value
 from backend.utils.time import iso_z_from_timestamp
@@ -70,6 +71,26 @@ def _level_name_from_properties(install_path: Path) -> Optional[str]:
     return value or None
 
 
+def is_valid_uuid(uuid: Optional[str]) -> bool:
+    return bool(_UUID_RE.fullmatch(uuid or ""))
+
+
+def player_file_candidates(install_path: Path, level_name: str, uuid: str) -> Tuple[Path, ...]:
+    """Every path ``uuid``'s data file may have; empty when the uuid is malformed.
+
+    See :func:`last_seen_timestamp` for where the layouts come from.
+    """
+    if not is_valid_uuid(uuid):
+        return ()
+    world = install_path / level_name
+    return (
+        world / "players" / "data" / f"{uuid}.dat",
+        world / "players" / "data" / f"{uuid}.dat_old",
+        world / "playerdata" / f"{uuid}.dat",
+        world / "playerdata" / f"{uuid}.dat_old",
+    )
+
+
 def last_seen_iso(install_path: Path, level_name: str, uuid: str) -> Optional[str]:
     """:func:`last_seen_timestamp` as an ISO-Z string, or None."""
     timestamp = last_seen_timestamp(install_path, level_name, uuid)
@@ -101,17 +122,8 @@ def last_seen_timestamp(install_path: Path, level_name: str, uuid: str) -> Optio
     None is a valid "never seen" state (e.g. a player still in their very
     first session has no file yet, and the live path shows them as online).
     """
-    if not _UUID_RE.match(uuid or ""):
-        return None
-    world = install_path / level_name
-    candidates = (
-        world / "players" / "data" / f"{uuid}.dat",
-        world / "players" / "data" / f"{uuid}.dat_old",
-        world / "playerdata" / f"{uuid}.dat",
-        world / "playerdata" / f"{uuid}.dat_old",
-    )
     mtimes = []
-    for candidate in candidates:
+    for candidate in player_file_candidates(install_path, level_name, uuid):
         try:
             mtimes.append(candidate.stat().st_mtime)
         except OSError:
