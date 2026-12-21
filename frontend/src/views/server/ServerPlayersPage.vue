@@ -9,7 +9,7 @@ import ToggleRow from '../../components/ui/ToggleRow.vue'
 import { usePlayersStore } from '../../stores/players'
 import { useServerStore } from '../../stores/server'
 import { useToast } from '../../composables/useToast'
-import { relativeTime } from '../../utils/format'
+import { relativeTime } from '../../utils/relativeTime'
 import { t } from '../../i18n'
 
 const store = usePlayersStore()

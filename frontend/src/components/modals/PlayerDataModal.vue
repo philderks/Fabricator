@@ -5,7 +5,7 @@ import BaseModal from './BaseModal.vue'
 import ItemSlot from '../players/ItemSlot.vue'
 import StatCard from '../ui/StatCard.vue'
 import { getPlayerData } from '../../api/players'
-import { relativeTime } from '../../utils/format'
+import { relativeTime } from '../../utils/relativeTime'
 import { describeId } from '../../utils/minecraftId'
 import { t } from '../../i18n'
 
