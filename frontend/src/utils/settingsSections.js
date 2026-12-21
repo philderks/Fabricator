@@ -31,6 +31,12 @@ export const SETTINGS_SECTIONS = [
     hiddenWhenManaged: true
   },
   {
+    key: 'status-page',
+    label: 'settings.sections.statusPage',
+    description: 'settings.sections.statusPageDescription',
+    hiddenWhenManaged: true
+  },
+  {
     key: 'mcp',
     label: 'settings.sections.mcp',
     description: 'settings.sections.mcpDescription',

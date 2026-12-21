@@ -26,6 +26,10 @@ _PUBLIC_ENDPOINTS = frozenset(
         ("POST", "/api/auth/login"),
         ("GET", "/api/auth/status"),
         ("GET", "/api/health"),
+        # Status page (#129), public by design. Safe because it is a 404 until
+        # the owner turns it on, takes no input, and answers only with the
+        # fields statuspage.service.public_view names one by one.
+        ("GET", "/api/public/status"),
     }
 )
 

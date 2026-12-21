@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import LoginPage from '../views/LoginPage.vue'
 import SetupPage from '../views/SetupPage.vue'
+import StatusPage from '../views/StatusPage.vue'
 import RootLayout from '../layouts/RootLayout.vue'
 import Servers from '../views/Servers.vue'
 import ServerLayout from '../layouts/ServerLayout.vue'
@@ -19,6 +20,7 @@ import ServerGeneralSettingsPage from '../views/server/ServerGeneralSettingsPage
 const routes = [
   { path: '/login', name: 'Login', component: LoginPage },
   { path: '/setup', name: 'Setup', component: SetupPage },
+  { path: '/status', name: 'Status', component: StatusPage },
   {
     path: '/',
     component: RootLayout,
@@ -60,6 +62,11 @@ const router = createRouter({
 })
 
 router.beforeEach(async (to) => {
+  // Public, and possibly the only page a proxy exposes, so it must not depend
+  // on the auth API. In first-boot setup mode its one request answers 401,
+  // which sends the visitor to Login and from there, below, to Setup.
+  if (to.name === 'Status') return true
+
   const auth = useAuthStore()
   if (!auth.checked) {
     try {

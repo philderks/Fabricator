@@ -1,6 +1,7 @@
 <script setup>
-import { computed, onUnmounted, ref, watch } from 'vue'
-import { colorHex, glyphAdvance, shadowHex, wrapMotd } from '../../utils/motd'
+import { computed, ref, watch } from 'vue'
+import MotdLines from './MotdLines.vue'
+import { motdText, wrapMotd } from '../../utils/motd'
 import { t } from '../../i18n'
 
 // A server as the Minecraft multiplayer list draws it, at GUI scale 2: icon,
@@ -20,52 +21,10 @@ const displayName = computed(() => props.name || t('servers.defaultName'))
 // so the wrap matches the client.
 const lines = computed(() => wrapMotd(props.motd).slice(0, 2))
 
-const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-
-// §k text re-rolls its characters ten times a second, as it does in-game. The
-// timer only runs while there is some, and not for viewers who asked for
-// reduced motion.
-const tick = ref(0)
-let timer = null
-const hasObfuscated = computed(() => lines.value.some((line) => line.some((seg) => seg.style.obfuscated)))
-watch(hasObfuscated, (on) => {
-  clearInterval(timer)
-  timer = on && !reduceMotion ? setInterval(() => { tick.value += 1 }, 100) : null
-}, { immediate: true })
-onUnmounted(() => clearInterval(timer))
-
-// Every glyph sits in a box exactly as wide as the game draws it, so spacing
-// and alignment are the client's, not whatever the preview font's own metrics
-// would make of them.
-const glyphLines = computed(() => lines.value.map((line) => line.map((seg) => ({
-  seg,
-  glyphs: Array.from(seg.text, (ch) => ({ ch, width: `${glyphAdvance(ch, seg.style.bold) * 2}px` }))
-}))))
-
-const GLYPHS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
-function glyphText(seg, ch) {
-  if (!seg.style.obfuscated || ch === ' ') return ch
-  void tick.value
-  return GLYPHS[Math.floor(Math.random() * GLYPHS.length)]
-}
-
-function segmentStyle({ style }) {
-  const hex = colorHex(style)
-  const decoration = [style.underline && 'underline', style.strikethrough && 'line-through'].filter(Boolean).join(' ')
-  return {
-    color: hex,
-    textShadow: `2px 2px 0 ${shadowHex(hex)}`,
-    fontWeight: style.bold ? 700 : 400,
-    fontStyle: style.italic ? 'italic' : 'normal',
-    textDecorationLine: decoration || 'none'
-  }
-}
-
 // The picture is decorative to a screen reader; this says what it shows.
 const label = computed(() => {
-  const motd = lines.value.map((line) => line.map((seg) => seg.text).join('').trim()).filter(Boolean).join(' ')
   const state = t('serverEntry.players', { online: props.players, max: props.maxPlayers })
-  return [displayName.value, motd, state].filter(Boolean).join('. ')
+  return [displayName.value, motdText(lines.value), state].filter(Boolean).join('. ')
 })
 
 const hasIcon = ref(false)
@@ -90,55 +49,13 @@ watch(() => props.iconUrl, () => { hasIcon.value = false })
             </svg>
           </span>
         </div>
-        <div v-for="(line, index) in glyphLines" :key="index" class="server-entry__line">
-          <span v-for="(part, partIndex) in line" :key="partIndex" :style="segmentStyle(part.seg)"><span
-            v-for="(glyph, glyphIndex) in part.glyphs"
-            :key="glyphIndex"
-            class="server-entry__glyph"
-            :style="{ width: glyph.width }"
-          >{{ glyphText(part.seg, glyph.ch) }}</span></span>
-        </div>
+        <MotdLines :lines="lines" />
       </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-/* "Minecraft" by Jacob Debono (JDGraphics), Public Domain —
-   https://www.fontspace.com/minecraft-font-f28180. Each face only downloads
-   once something actually uses it. */
-@font-face {
-  font-family: 'Minecraft';
-  src: url('../../assets/fonts/minecraft/Minecraft-Regular.otf') format('opentype');
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: 'Minecraft';
-  src: url('../../assets/fonts/minecraft/Minecraft-Bold.otf') format('opentype');
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: 'Minecraft';
-  src: url('../../assets/fonts/minecraft/Minecraft-Italic.otf') format('opentype');
-  font-weight: 400;
-  font-style: italic;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: 'Minecraft';
-  src: url('../../assets/fonts/minecraft/Minecraft-BoldItalic.otf') format('opentype');
-  font-weight: 700;
-  font-style: italic;
-  font-display: swap;
-}
-
 .server-entry {
   overflow-x: auto;
   padding: var(--space-3);
@@ -153,6 +70,7 @@ watch(() => props.iconUrl, () => { hasIcon.value = false })
   padding: 2px;
   border: 2px solid #808080;
   background: #000;
+  /* The face is declared in MotdLines. */
   font-family: 'Minecraft', var(--font-mono);
   /* One font pixel = 2px, the game's pixel at GUI scale 2. */
   font-size: 19.2px;
@@ -190,19 +108,6 @@ watch(() => props.iconUrl, () => { hasIcon.value = false })
   justify-content: space-between;
   gap: var(--space-2);
   margin-bottom: 4px;
-}
-
-/* Lines arrive already wrapped; clipping only covers the preview font being a
-   hair wider than the game's. */
-.server-entry__line {
-  height: 18px;
-  overflow: hidden;
-}
-
-/* Decoration doesn't propagate into inline-blocks, so each glyph takes it. */
-.server-entry__glyph {
-  display: inline-block;
-  text-decoration-line: inherit;
 }
 
 .server-entry__name {

@@ -139,6 +139,14 @@ _NEVER = [
     # (settings PUT above). UI-only, reads included, like schedules.
     ("GET", "/api/jvm-presets"),
     ("PUT", "/api/jvm-presets"),
+    # Status page (#129). The public read needs no token: it is public by
+    # design, off by default, and built from an explicit field allowlist
+    # (statuspage.service.public_view). Deciding what becomes public is the
+    # owner's call, so the settings are session-only.
+    ("GET", "/api/public/status"),
+    ("GET", "/api/status-page"),
+    ("PUT", "/api/status-page"),
+    ("PUT", "/api/servers/<server_id>/status-page"),
     # full-server migration is intentionally UI-only until a dedicated MCP tool
     # can present its backup and rollback contract.
     ("POST", "/api/servers/<server_id>/upgrade"),

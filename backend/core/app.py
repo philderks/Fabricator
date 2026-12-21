@@ -16,6 +16,7 @@ from backend.server.players.routes import players_bp
 from backend.playit.routes import playit_bp
 from backend.integrations.routes import integrations_bp
 from backend.schedules.routes import schedules_bp
+from backend.statuspage.routes import statuspage_bp
 from backend.backups.scheduler import init_scheduler
 
 def get_base_path() -> str:
@@ -60,6 +61,7 @@ def create_app() -> Flask:
     app.register_blueprint(playit_bp)
     app.register_blueprint(integrations_bp)
     app.register_blueprint(schedules_bp)
+    app.register_blueprint(statuspage_bp)
 
     # One-time startup cleanup: flip stale 'installing'/'starting' statuses
     # left over from a previous run. Tolerates a missing/malformed index.

@@ -50,6 +50,7 @@
 | ⌨️ | **CLI** (`fabricator`): `status`, `start`/`stop`, `update`, `version`, `uninstall` | ✅ Available |
 | ⬆️ | **Self-update**: from the web UI, or via the CLI or install script | ✅ Available |
 | 🤖 | **[MCP server](mcp/README.md)**: manage servers from AI clients | ✅ Available |
+| 📡 | **[Public status page](#exposing-only-the-status-page)**: opt-in page with status, players, MOTD and resource usage | ✅ Available |
 | ⌨️ | **CLI**: expanded server and mod management commands | 📋 Planned |
 | 📊 | **Metrics tab**: CPU, RAM, and usage over time | 📋 Planned |
 | 🔐 | **User roles and permissions** | 📋 Planned |
@@ -288,6 +289,42 @@ your servers are untouched.)
 
 When Fabricator is served behind TLS, also set `FABRICATOR_SESSION_COOKIE_SECURE=1`
 so the session cookie carries the `Secure` flag.
+
+### Exposing only the status page
+
+**Settings → Status page** turns on a public page at `/status` that needs no login.
+It is off by default and lists only the servers you add. To put it on the internet
+while the panel itself stays private, proxy just the paths the page needs and deny
+the rest:
+
+Caddy:
+
+```caddyfile
+status.example.com {
+	redir / /status
+	@status path /status /favicon.svg /assets/* /api/public/*
+	handle @status {
+		reverse_proxy 127.0.0.1:5000
+	}
+	handle {
+		respond 404
+	}
+}
+```
+
+nginx (inside your `server` block):
+
+```nginx
+location = /            { return 302 /status; }
+location = /status      { proxy_pass http://127.0.0.1:5000; }
+location = /favicon.svg { proxy_pass http://127.0.0.1:5000; }
+location /assets/       { proxy_pass http://127.0.0.1:5000; }
+location /api/public/   { proxy_pass http://127.0.0.1:5000; }
+location /              { return 404; }
+```
+
+`/assets/` holds the page's scripts, styles and fonts. Make sure port 5000 itself is
+not reachable from outside.
 
 ---
 
