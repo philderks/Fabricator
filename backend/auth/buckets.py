@@ -153,10 +153,11 @@ _NEVER = [
     ("POST", "/api/modrinth/modpack/upload/<upload_id>/install"),
     ("DELETE", "/api/modrinth/modpack/upload/<upload_id>"),
     # players reads: personal data (names, UUIDs, IP addresses, per-player
-    # "last seen"). No redaction makes these safe to hand an assistant, and they
-    # answer no question the diagnosis use case asks.
+    # "last seen", saved position and inventory). No redaction makes these safe to
+    # hand an assistant, and they answer no question the diagnosis use case asks.
     ("GET", "/api/servers/<server_id>/players/state"),
     ("GET", "/api/servers/<server_id>/players/online"),
+    ("GET", "/api/servers/<server_id>/players/<uuid>/data"),
     # players surface (bans / kick / ops / whitelist / known players)
     ("POST", "/api/servers/<server_id>/players/bans"),
     ("DELETE", "/api/servers/<server_id>/players/bans"),

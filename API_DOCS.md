@@ -671,6 +671,45 @@ running.
 `uuid` is backfilled from the local Mojang cache when available and is `null` otherwise — this
 endpoint makes no network calls.
 
+#### `GET /api/servers/<server_id>/players/<uuid>/data`
+
+Read-only summary of the player's data file as Minecraft last saved it. The shape is the same for
+every Minecraft version.
+
+```json
+{
+  "health": 20.0,
+  "maxHealth": 20.0,
+  "foodLevel": 18,
+  "saturation": 5.0,
+  "xpLevel": 30,
+  "gameMode": "survival",
+  "position": { "x": 12.5, "y": 64.0, "z": -8.5 },
+  "dimension": "minecraft:overworld",
+  "respawn": { "position": { "x": 10.0, "y": 64.0, "z": -5.0 }, "dimension": "minecraft:overworld" },
+  "inventory": [{ "slot": 0, "id": "minecraft:diamond_sword", "count": 1, "customName": "Slicer" }],
+  "equipment": {
+    "head": { "id": "minecraft:iron_helmet", "count": 1 },
+    "chest": null,
+    "legs": null,
+    "feet": null,
+    "offhand": null
+  },
+  "enderChest": [],
+  "dataVersion": 4325,
+  "savedAt": "2026-01-04T12:00:00Z",
+  "online": false
+}
+```
+
+`respawn`, `position` and the scalar fields are `null` when the file does not hold them. `gameMode`
+is `survival`, `creative`, `adventure` or `spectator`. `maxHealth` is the attribute's base value,
+without modifiers. Inventory slots `0`-`8` are the hotbar and `9`-`35` the main inventory; ender
+chest slots are `0`-`26`. `customName` is present only on renamed items. While `online` is `true`
+the data is still the last save (`savedAt`), not live.
+
+`400` malformed UUID · `404` no saved data for this player · `422` the data file can't be read.
+
 #### `POST` / `DELETE /api/servers/<server_id>/players/whitelist`
 
 Add or remove a whitelist entry. **Body:** `{ "name": "Steve" }`
@@ -1680,13 +1719,13 @@ token list; the `<secret>` half is what is never shown again.
 | `manage` | Everything `read` can do, plus start / stop / restart, re-install the configured loader, install or update a mod by Modrinth ID, and remove, enable or disable installed mods. |
 
 Every `/api` route is classified into exactly one of three buckets, and the classification is
-enforced by the panel itself, not by the client: **36 read**, **8 manage**, **77 never**. Routes in
+enforced by the panel itself, not by the client: **36 read**, **8 manage**, **80 never**. Routes in
 the `never` bucket are refused for **every** token regardless of scope — the console, scheduled
 commands, all file read
 and write routes, server settings, JVM flag presets, autostart, server create and delete, Java installation, the
 self-updater, playit, backup restore/download/delete, world import, whole-modpack install (including
 the `.mrpack` upload routes), all player administration (bans, kicks, ops, whitelist), the
-player-data reads (they contain player names, UUIDs and IP addresses), and the token-management
+player-data reads (they contain player names, UUIDs, IP addresses and saved player data), and the token-management
 routes themselves. A token can never mint a token, revoke one, or flip the switch.
 
 Requests are answered with `401` when the credential itself is not accepted (bad, revoked or
