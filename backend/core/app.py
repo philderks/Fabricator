@@ -87,6 +87,8 @@ def create_app() -> Flask:
     init_scheduler(app)
     from backend.schedules.service import register_all_jobs as register_schedule_jobs
     register_schedule_jobs()
+    from backend.server.players.service import register_temp_ban_job
+    register_temp_ban_job()
 
     @app.route(
         "/api/<path:_>",

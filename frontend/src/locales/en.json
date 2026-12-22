@@ -889,6 +889,17 @@
     "loading": "Loading players…",
     "kickReason": "Kick reason…",
     "banReason": "Ban reason…",
+    "banDuration": "Ban duration",
+    "banUntil": "Ban until",
+    "bannedUntil": "banned until {when}",
+    "banDurations": {
+      "permanent": "Permanent",
+      "1h": "1 hour",
+      "1d": "1 day",
+      "7d": "7 days",
+      "30d": "30 days",
+      "custom": "Custom"
+    },
     "removeFromWhitelist": "Remove from whitelist",
     "addToWhitelist": "Add to whitelist",
     "whitelisted": "✓ Whitelisted",

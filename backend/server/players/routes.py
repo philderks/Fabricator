@@ -1,6 +1,7 @@
 """HTTP routes for the player-management feature."""
 import logging
 import re
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -65,6 +66,30 @@ def _validate_reason(raw):
     return raw, None
 
 
+_MAX_BAN_DAYS = 3650
+
+
+def _validate_expires(raw):
+    """Optional temp-ban end: ISO-8601 with a timezone, in the future, ≤ 10 years."""
+    if raw is None or raw == "":
+        return None, None
+    try:
+        value = datetime.fromisoformat(raw.replace("Z", "+00:00")) if isinstance(raw, str) else None
+    except ValueError:
+        value = None
+    if value is None:
+        return None, (jsonify({"error": "Expiry must be an ISO-8601 date and time, e.g. 2026-12-25T10:00:00Z"}), 400)
+    if value.tzinfo is None:
+        return None, (jsonify({"error": "Expiry must include a timezone, e.g. 2026-12-25T10:00:00Z"}), 400)
+    value = value.astimezone(timezone.utc).replace(microsecond=0)
+    now = datetime.now(timezone.utc)
+    if value <= now:
+        return None, (jsonify({"error": "Expiry must be in the future"}), 400)
+    if value > now + timedelta(days=_MAX_BAN_DAYS):
+        return None, (jsonify({"error": "Expiry can be at most 10 years ahead"}), 400)
+    return value, None
+
+
 def _validate_ip(raw: Optional[str]):
     if not isinstance(raw, str) or not _IP_RE.match(raw):
         return None, (
@@ -93,7 +118,9 @@ def get_state(server_id, server):
     install_path = registry.resolve_install_path(server)
     whitelist = players_files.read_json_list(install_path, players_service.WHITELIST_FILE)
     ops = players_files.read_json_list(install_path, players_service.OPS_FILE)
-    bans = players_files.read_json_list(install_path, players_service.BANS_FILE)
+    bans = players_service.visible_bans(
+        install_path, players_files.read_json_list(install_path, players_service.BANS_FILE),
+    )
     ip_bans = players_files.read_json_list(install_path, players_service.BANS_IP_FILE)
     known = players_service.visible_known_players(
         install_path, server,
@@ -262,7 +289,10 @@ def bans_add(server_id, server):
     reason, err = _validate_reason(data.get("reason"))
     if err:
         return err
-    return _execute(players_service.ban_player, _registry(), server, name, reason=reason)
+    expires, err = _validate_expires(data.get("expires"))
+    if err:
+        return err
+    return _execute(players_service.ban_player, _registry(), server, name, reason=reason, expires=expires)
 
 
 @players_bp.route("/servers/<server_id>/players/bans", methods=["DELETE"])

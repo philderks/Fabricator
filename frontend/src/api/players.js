@@ -42,8 +42,8 @@ export async function removeOp(serverId, name) {
   return del(`/api/servers/${serverId}/players/ops`, { name })
 }
 
-export async function banPlayer(serverId, name, reason) {
-  return post(`/api/servers/${serverId}/players/bans`, { name, reason })
+export async function banPlayer(serverId, name, reason, expires = null) {
+  return post(`/api/servers/${serverId}/players/bans`, { name, reason, ...(expires ? { expires } : {}) })
 }
 
 export async function unbanPlayer(serverId, name) {
