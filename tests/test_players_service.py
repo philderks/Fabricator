@@ -619,3 +619,213 @@ def test_start_server_leaves_usercache_alone_while_a_stop_drains(tmp_path, monke
 
     assert seen_at_launch == [["Linus"]]
     assert len(players_files.read_json_list(install_path, players_service.FORGOTTEN_FILE)) == 1
+
+
+# ---------- temp bans (issue #132) -----------------------------------------
+
+from datetime import datetime, timedelta, timezone
+
+_FMT = "%Y-%m-%d %H:%M:%S %z"
+
+
+def _in(**delta):
+    return datetime.now(timezone.utc).replace(microsecond=0) + timedelta(**delta)
+
+
+def _iso(value):
+    return value.isoformat().replace("+00:00", "Z")
+
+
+def _temp_bans(install):
+    return players_files.read_json_list(install, players_service.TEMP_BANS_FILE)
+
+
+def _ban_entry(name, created, expires="forever"):
+    return {"uuid": "u-" + name, "name": name, "created": created.strftime(_FMT),
+            "source": "Server", "expires": expires, "reason": "x"}
+
+
+def test_stopped_temp_ban_writes_vanilla_date_and_records_it(install, monkeypatch):
+    monkeypatch.setattr(players_service, "mojang_resolve_name", lambda *_: "uuid-1")
+    reg = _registry_for(install, "stopped")
+    until = _in(days=1)
+
+    result = players_service.ban_player(reg, _server(), "Linus", expires=until)
+
+    entry = players_files.read_json_list(install, "banned-players.json")[0]
+    assert entry["expires"] == until.strftime(_FMT)
+    assert entry["expires"].endswith(" +0000")
+    assert result["expiresAt"] == _iso(until)
+    assert [r["name"] for r in _temp_bans(install)] == ["Linus"]
+
+
+def test_stopped_permanent_ban_unchanged(install, monkeypatch):
+    monkeypatch.setattr(players_service, "mojang_resolve_name", lambda *_: "uuid-1")
+    players_service.ban_player(_registry_for(install, "stopped"), _server(), "Linus")
+    assert players_files.read_json_list(install, "banned-players.json")[0]["expires"] == "forever"
+    assert _temp_bans(install) == []
+
+
+def test_running_temp_ban_sends_ban_and_writes_sidecar(install):
+    reg = _registry_for(install, "running", started_at=100.0)
+    until = _in(hours=1)
+
+    players_service.ban_player(reg, _server(), "Linus", reason="grief", expires=until)
+
+    assert reg.sent_commands == ["ban Linus grief"]
+    [record] = _temp_bans(install)
+    assert record["name"] == "Linus"
+    assert record["expiresAt"] == _iso(until)
+    assert record["bannedAt"].endswith("Z")
+
+
+def test_running_temp_ban_over_existing_ban_pardons_first(install):
+    reg = _registry_for(install, "running", started_at=100.0)
+    old = datetime.now(timezone.utc) - timedelta(days=30)
+    players_files.write_json_list(install, "banned-players.json", [_ban_entry("Linus", old)])
+
+    players_service.ban_player(reg, _server(), "Linus", expires=_in(hours=1))
+
+    assert reg.sent_commands == ["pardon Linus", "ban Linus"]
+
+
+def test_permanent_reban_and_unban_clear_sidecar(install):
+    reg = _registry_for(install, "running", started_at=100.0)
+    players_service.ban_player(reg, _server(), "Linus", expires=_in(hours=1))
+    players_service.ban_player(reg, _server(), "Linus")
+    assert _temp_bans(install) == []
+
+    players_service.ban_player(reg, _server(), "Linus", expires=_in(hours=1))
+    players_service.unban_player(reg, _server(), "Linus")
+    assert _temp_bans(install) == []
+
+
+def test_apply_temp_bans_rewrites_pending_and_removes_expired(install):
+    now = datetime.now(timezone.utc)
+    players_files.write_json_list(install, "banned-players.json", [
+        _ban_entry("Pending", now), _ban_entry("Done", now - timedelta(days=2)),
+        _ban_entry("Other", now),
+    ])
+    until = _in(days=3)
+    players_files.write_json_list(install, players_service.TEMP_BANS_FILE, [
+        {"name": "Pending", "expiresAt": _iso(until), "bannedAt": _iso(now)},
+        {"name": "Done", "expiresAt": _iso(now - timedelta(days=1)),
+         "bannedAt": _iso(now - timedelta(days=2))},
+    ])
+
+    players_service.apply_temp_bans(install)
+
+    entries = {e["name"]: e for e in players_files.read_json_list(install, "banned-players.json")}
+    assert set(entries) == {"Pending", "Other"}
+    assert entries["Pending"]["expires"] == until.strftime(_FMT)
+    assert entries["Other"]["expires"] == "forever"
+    assert _temp_bans(install) == []
+
+
+def test_apply_temp_bans_respects_console_reban(install):
+    now = datetime.now(timezone.utc)
+    # Re-banned (permanently) from the console an hour after our temp ban.
+    players_files.write_json_list(install, "banned-players.json", [_ban_entry("Linus", now)])
+    players_files.write_json_list(install, players_service.TEMP_BANS_FILE, [
+        {"name": "Linus", "expiresAt": _iso(now - timedelta(minutes=1)),
+         "bannedAt": _iso(now - timedelta(hours=1))},
+    ])
+
+    players_service.apply_temp_bans(install)
+
+    assert players_files.read_json_list(install, "banned-players.json")[0]["expires"] == "forever"
+    assert _temp_bans(install) == []
+
+
+def _due_record(install, name, banned_at):
+    players_files.write_json_list(install, players_service.TEMP_BANS_FILE, [
+        {"name": name, "expiresAt": _iso(datetime.now(timezone.utc) - timedelta(seconds=1)),
+         "bannedAt": _iso(banned_at)},
+    ])
+
+
+def test_expire_job_pardons_due_ban_on_running_server(install):
+    reg = _registry_for(install, "running", started_at=100.0)
+    banned_at = datetime.now(timezone.utc) - timedelta(hours=1)
+    players_files.write_json_list(install, "banned-players.json", [_ban_entry("Linus", banned_at)])
+    _due_record(install, "Linus", banned_at)
+
+    players_service.expire_server_temp_bans(reg, _server())
+
+    assert reg.sent_commands == ["pardon Linus"]
+    assert _temp_bans(install) == []
+
+
+@pytest.mark.parametrize("created_ago", [None, timedelta(0), timedelta(days=30)],
+                         ids=["console-pardon", "console-reban", "older-ban"])
+def test_expire_job_respects_manual_changes(install, created_ago):
+    reg = _registry_for(install, "running", started_at=100.0)
+    now = datetime.now(timezone.utc)
+    bans = [] if created_ago is None else [_ban_entry("Linus", now - created_ago)]
+    players_files.write_json_list(install, "banned-players.json", bans)
+    _due_record(install, "Linus", datetime.now(timezone.utc) - timedelta(hours=1))
+
+    players_service.expire_server_temp_bans(reg, _server())
+
+    assert reg.sent_commands == []
+    assert _temp_bans(install) == []
+
+
+def test_expire_job_leaves_stopped_server_alone(install):
+    reg = _registry_for(install, "stopped")
+    _due_record(install, "Linus", datetime.now(timezone.utc))
+    players_service.expire_server_temp_bans(reg, _server())
+    assert reg.sent_commands == []
+    assert len(_temp_bans(install)) == 1
+
+
+def test_expire_temp_bans_skips_server_whose_lock_is_held(install, monkeypatch):
+    import threading
+    from backend.server import locks, storage
+    from backend.server import registry as registry_mod
+
+    reg = _registry_for(install, "running", started_at=100.0)
+    banned_at = datetime.now(timezone.utc) - timedelta(hours=1)
+    players_files.write_json_list(install, "banned-players.json", [_ban_entry("Linus", banned_at)])
+    _due_record(install, "Linus", banned_at)
+    monkeypatch.setattr(storage, "get_all_servers", lambda: [_server()])
+    monkeypatch.setattr(registry_mod, "get_server_process_registry", lambda: reg)
+
+    held = threading.Event()
+    release = threading.Event()
+
+    def hold():
+        with locks.get_server_lock("srv-1"):
+            held.set()
+            release.wait(5)
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    held.wait(5)
+    players_service.expire_temp_bans()
+    assert reg.sent_commands == []
+    release.set()
+    holder.join()
+
+    players_service.expire_temp_bans()
+    assert reg.sent_commands == ["pardon Linus"]
+
+
+def test_visible_bans_reports_expires_at_and_hides_expired(install):
+    now = datetime.now(timezone.utc)
+    until = _in(days=1)
+    entries = [
+        _ban_entry("Perm", now),
+        _ban_entry("FileTemp", now, until.strftime(_FMT)),
+        _ban_entry("FileOver", now - timedelta(days=2), (now - timedelta(days=1)).strftime(_FMT)),
+        _ban_entry("SideTemp", now),
+        _ban_entry("SideOver", now),
+    ]
+    players_files.write_json_list(install, players_service.TEMP_BANS_FILE, [
+        {"name": "SideTemp", "expiresAt": _iso(until), "bannedAt": _iso(now)},
+        {"name": "SideOver", "expiresAt": _iso(now - timedelta(seconds=1)), "bannedAt": _iso(now)},
+    ])
+
+    visible = {e["name"]: e["expiresAt"] for e in players_service.visible_bans(install, entries)}
+
+    assert visible == {"Perm": None, "FileTemp": _iso(until), "SideTemp": _iso(until)}

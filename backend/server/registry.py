@@ -304,6 +304,12 @@ class ServerProcessRegistry:
                 players_service.apply_forgotten_players(self.resolve_install_path(server), server)
             except Exception:
                 logger.warning("Could not apply forgotten players for %s", server.get('id'), exc_info=True)
+            # Same for temp bans recorded while it ran: their dates go into
+            # banned-players.json, due ones leave it.
+            try:
+                players_service.apply_temp_bans(self.resolve_install_path(server))
+            except Exception:
+                logger.warning("Could not apply temp bans for %s", server.get('id'), exc_info=True)
         result = manager.start(
             required_java_major=required_java_major,
             # Managed mode owns the launch; the settings route refuses this

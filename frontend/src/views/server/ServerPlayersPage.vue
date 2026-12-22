@@ -10,6 +10,7 @@ import { usePlayersStore } from '../../stores/players'
 import { useServerStore } from '../../stores/server'
 import { useToast } from '../../composables/useToast'
 import { relativeTime } from '../../utils/relativeTime'
+import { BAN_DURATIONS, banExpiresAt } from '../../utils/banDuration'
 import { t } from '../../i18n'
 
 const store = usePlayersStore()
@@ -92,6 +93,7 @@ const allPlayers = computed(() => {
       isOp: !!op,
       opLevel: op?.level ?? 4,
       isBanned: bannedMap.value.has(key),
+      banExpiresAt: bannedMap.value.get(key)?.expiresAt ?? null,
       isWhitelisted: whitelistSet.value.has(key),
     }
   })
@@ -162,10 +164,15 @@ async function removeWithUndo(message, removeFn, undoFn) {
 const reasonTarget = ref(null)  // { name, mode: 'kick' | 'ban' }
 const reasonText = ref('')
 const reasonInputEl = ref(null)  // only one reason input is rendered at a time
+const banDuration = ref('permanent')
+const banCustom = ref('')  // datetime-local value, local time
+const banExpiry = computed(() => banExpiresAt(banDuration.value, banCustom.value))
 
 async function startReason(name, mode) {
   reasonTarget.value = { name, mode }
   reasonText.value = ''
+  banDuration.value = 'permanent'
+  banCustom.value = ''
   await nextTick()
   // The ref lives inside the players v-for, so Vue collects it into an ARRAY —
   // calling .focus() on the array threw and the input never focused. Only one
@@ -186,7 +193,11 @@ async function submitReason() {
   if (!target) return
   const reason = reasonText.value.trim() || null
   if (target.mode === 'kick') await safe(() => store.kick(target.name, reason))
-  else await safe(() => store.addBan(target.name, reason))
+  else {
+    const expiresAt = banExpiresAt(banDuration.value, banCustom.value)  // fresh "now" for presets
+    if (expiresAt === undefined) return  // custom with no date yet; Ban is disabled
+    await safe(() => store.addBan(target.name, reason, expiresAt))
+  }
   cancelReason()
 }
 
@@ -214,12 +225,16 @@ function toggleOp(p) {
 
 function unban(p) {
   const reason = bannedMap.value.get(p.name.toLowerCase())?.reason ?? null  // restore same reason on Undo
+  const expiresAt = p.banExpiresAt  // and the same end of a temp ban
   removeWithUndo(
     t('players.unbanned', { name: p.name }),
     () => store.removeBan(p.name),
-    () => store.addBan(p.name, reason)
+    () => store.addBan(p.name, reason, expiresAt)
   )
 }
+
+const bannedUntil = (iso) =>
+  t('players.bannedUntil', { when: new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) })
 
 // A row with no role that isn't online exists only because usercache.json
 // remembers the name (e.g. a whitelist add on a running server that was later
@@ -367,7 +382,7 @@ function onToggleEnforce(value) {
             @click="openPlayerData(p)"
           >{{ p.name }}</button>
           <span v-else class="player-row__name">{{ p.name }}</span>
-          <span class="player-row__when">{{ p.isOnline ? $t('players.online') : (relativeTime(p.lastSeen) || $t('players.neverSeen')) }}</span>
+          <span class="player-row__when">{{ p.isOnline ? $t('players.online') : (relativeTime(p.lastSeen) || $t('players.neverSeen')) }}<template v-if="p.banExpiresAt"> · {{ bannedUntil(p.banExpiresAt) }}</template></span>
         </div>
 
         <!-- Reason entry mode replaces the actions -->
@@ -382,7 +397,21 @@ function onToggleEnforce(value) {
             @keydown.enter.prevent="submitReason"
             @keydown.escape="cancelReason"
           />
-          <AppButton variant="danger" size="sm" @click="submitReason">
+          <template v-if="reasonTarget.mode === 'ban'">
+            <select v-model="banDuration" class="op-level" :aria-label="$t('players.banDuration')">
+              <option v-for="(_, id) in BAN_DURATIONS" :key="id" :value="id">{{ $t(`players.banDurations.${id}`) }}</option>
+            </select>
+            <input
+              v-if="banDuration === 'custom'"
+              v-model="banCustom"
+              class="reason-input"
+              type="datetime-local"
+              :aria-label="$t('players.banUntil')"
+              @keydown.enter.prevent="submitReason"
+              @keydown.escape="cancelReason"
+            />
+          </template>
+          <AppButton variant="danger" size="sm" :disabled="reasonTarget.mode === 'ban' && banExpiry === undefined" @click="submitReason">
             {{ reasonTarget.mode === 'kick' ? $t('players.kick') : $t('players.ban') }}
           </AppButton>
           <AppButton variant="ghost" size="sm" @click="cancelReason">✕</AppButton>

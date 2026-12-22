@@ -720,7 +720,8 @@ Shared error responses: `409` when the operation needs a different server state 
 `whitelist`, `ops`, `bans`, `ipBans` and `knownPlayers` are passed through verbatim from the
 server's `whitelist.json`, `ops.json`, `banned-players.json`, `banned-ips.json` and `usercache.json`
 — so their entries carry whatever vanilla writes, not a Fabricator-defined schema. A missing file
-reads as `[]`.
+reads as `[]`. The exception is `bans`: expired temp bans are left out, and each entry gains
+`expiresAt`, the ISO-Z end of a temp ban (`null` when permanent; see `POST .../players/bans`).
 
 ```json
 {
@@ -824,7 +825,17 @@ Minecraft only reads `ops.json` at startup, so this returns `409` while the serv
 
 #### `POST` / `DELETE /api/servers/<server_id>/players/bans`
 
-**Body:** `{ "name": "Steve", "reason": "griefing" }` (`reason` optional; ignored on `DELETE`)
+**Body:** `{ "name": "Steve", "reason": "griefing", "expires": "2026-12-25T10:00:00Z" }` (`reason`
+and `expires` optional; ignored on `DELETE`)
+
+`expires` makes it a temp ban: ISO-8601 with a timezone (`Z` or an offset; stored in UTC), in the
+future and at most 10 years ahead, else `400`. Missing or `null` bans permanently. On a stopped
+server the date goes straight into `banned-players.json` (`expires`, vanilla format), which vanilla
+enforces itself. A running server only reads that file at startup and has no ban duration, so it
+gets a plain `ban` command and Fabricator records the end in `.fabricator/temp-bans.json`: once a
+minute it sends `pardon` for due bans, and before the next start it writes the remaining dates into
+the file (or drops due ones). A ban pardoned or re-issued outside Fabricator in the meantime is left
+alone. A permanent ban or an unban through Fabricator clears the record.
 
 #### `POST` / `DELETE /api/servers/<server_id>/players/bans/ip`
 

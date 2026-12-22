@@ -495,3 +495,52 @@ def test_known_delete_running_server_hides_player_from_state(client, tmp_servers
 
     state = client.get("/api/servers/srv_forgetrun/players/state").get_json()
     assert state["knownPlayers"] == []
+
+
+# ---------------------------------------------------------------------------
+# POST /servers/<id>/players/bans — temp bans (issue #132)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("expires,message", [
+    ("2000-01-01T00:00:00Z", "future"),
+    ("next tuesday", "ISO-8601"),
+    ("2999-01-01T00:00:00", "timezone"),
+    ("2999-01-01T00:00:00Z", "10 years"),
+    (12345, "ISO-8601"),
+])
+def test_ban_post_invalid_expires_returns_400(client, tmp_servers_root, expires, message):
+    _seed_server(Path(tmp_servers_root), "srv_tempbad")
+    resp = client.post(
+        "/api/servers/srv_tempbad/players/bans",
+        json={"name": "Linus", "expires": expires},
+        content_type="application/json",
+    )
+    assert resp.status_code == 400
+    assert message in resp.get_json()["error"]
+
+
+def test_ban_post_temp_ban_on_stopped_server_shows_in_state(client, tmp_servers_root, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from backend.server.players import files as players_files
+
+    install = _seed_server(Path(tmp_servers_root), "srv_temp")
+    monkeypatch.setattr(
+        "backend.server.players.service.mojang_resolve_name",
+        lambda *_: "11111111-2222-3333-4444-555555555555",
+    )
+    until = (datetime.now(timezone.utc) + timedelta(days=1)).replace(microsecond=0)
+    # Sent with an offset; stored and reported in UTC.
+    sent = until.astimezone(timezone(timedelta(hours=2))).isoformat()
+
+    resp = client.post(
+        "/api/servers/srv_temp/players/bans",
+        json={"name": "Linus", "expires": sent},
+        content_type="application/json",
+    )
+    assert resp.status_code == 200
+    entry = players_files.read_json_list(install, "banned-players.json")[0]
+    assert entry["expires"] == until.strftime("%Y-%m-%d %H:%M:%S +0000")
+
+    state = client.get("/api/servers/srv_temp/players/state").get_json()
+    assert state["bans"][0]["name"] == "Linus"
+    assert state["bans"][0]["expiresAt"] == until.isoformat().replace("+00:00", "Z")
