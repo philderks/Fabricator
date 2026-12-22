@@ -447,7 +447,9 @@
       "mcp": "MCP",
       "mcpDescription": "Model Context Protocol access for AI assistants.",
       "security": "Security",
-      "securityDescription": "The password used to unlock Fabricator, and whether one is required."
+      "securityDescription": "The password used to unlock Fabricator, and whether one is required.",
+      "statusPage": "Status page",
+      "statusPageDescription": "A public page showing the servers you choose, without a login."
     },
     "sectionsLabel": "Settings sections",
     "help": "Help",
@@ -477,6 +479,38 @@
       "cpuTotalHint": "Off shows average system load (0–100%, like Task Manager). On shows the raw process usage, which can exceed 100% on multi-core hosts.",
       "heapStats": "Show JVM heap details on the Overview",
       "heapStatsHint": "Replaces the RAM readout with Java heap usage, committed heap and total process memory. Reads them from the running server via jcmd every few seconds, so leave it off if you don't need it."
+    }
+  },
+  "statusPage": {
+    "defaultTitle": "Server status",
+    "disabled": "This status page isn't enabled.",
+    "empty": "No servers are listed here yet.",
+    "loadFailed": "The server status could not be loaded. Retrying shortly.",
+    "stale": "The last update failed, so this may be out of date.",
+    "onlinePlayers": "Online players",
+    "settings": {
+      "title": "Public status page",
+      "intro": "Anyone who can reach Fabricator can open this page without logging in. It lists only the servers you add, from each server's own settings.",
+      "enable": "Public status page",
+      "open": "Open status page",
+      "pageTitle": "Page title",
+      "pageTitleHint": "Shown at the top of the page.",
+      "saved": "Status page updated",
+      "saveFailed": "Failed to update the status page",
+      "loadFailed": "Failed to load the status page settings"
+    },
+    "server": {
+      "title": "This server",
+      "show": "Show on status page",
+      "showHint": "Publishes the name, status, uptime, player count, MOTD, icon, version and loader. The public status page must also be on.",
+      "playerNames": "Show player names",
+      "playerNamesHint": "Lists who is online. The player count is always shown.",
+      "resources": "Show resource usage",
+      "resourcesHint": "CPU, RAM and TPS.",
+      "address": "Connect address",
+      "addressHint": "Shown with a copy button. Leave empty to show no address.",
+      "displayName": "Public name",
+      "displayNameHint": "Leave empty to use the server name."
     }
   },
   "overview": {
@@ -855,6 +889,17 @@
     "loading": "Loading players…",
     "kickReason": "Kick reason…",
     "banReason": "Ban reason…",
+    "banDuration": "Ban duration",
+    "banUntil": "Ban until",
+    "bannedUntil": "banned until {when}",
+    "banDurations": {
+      "permanent": "Permanent",
+      "1h": "1 hour",
+      "1d": "1 day",
+      "7d": "7 days",
+      "30d": "30 days",
+      "custom": "Custom"
+    },
     "removeFromWhitelist": "Remove from whitelist",
     "addToWhitelist": "Add to whitelist",
     "whitelisted": "✓ Whitelisted",
@@ -866,6 +911,39 @@
     "makeOperator": "Make operator",
     "forget": "Remove",
     "forgetHint": "Remove from the list (clears the name from usercache.json). Their world data is kept, and they reappear if they join again.",
+    "data": {
+      "open": "View saved data of {name}",
+      "loading": "Loading player data…",
+      "loadFailed": "Failed to load player data",
+      "none": "No saved data yet. It appears once this player has joined and the server has saved.",
+      "saved": "Saved {when}",
+      "onlineNote": "This player is online. The data is from the last save and may be a few minutes old.",
+      "health": "Health",
+      "food": "Food",
+      "saturation": "Saturation",
+      "xpLevel": "XP level",
+      "gameMode": "Game mode",
+      "gameModes": {
+        "survival": "Survival",
+        "creative": "Creative",
+        "adventure": "Adventure",
+        "spectator": "Spectator"
+      },
+      "position": "Position",
+      "respawn": "Respawn point",
+      "respawnNotSet": "Not set",
+      "equipment": "Equipment",
+      "slots": {
+        "head": "Head",
+        "chest": "Chest",
+        "legs": "Legs",
+        "feet": "Feet",
+        "offhand": "Offhand"
+      },
+      "inventory": "Inventory",
+      "hotbar": "Hotbar",
+      "enderChest": "Ender chest"
+    },
     "ipBans": {
       "title": "IP bans ({n})",
       "toastTitle": "IP Bans",

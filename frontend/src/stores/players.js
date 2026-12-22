@@ -200,13 +200,13 @@ export const usePlayersStore = defineStore('players', () => {
     )
   }
 
-  async function addBan(name, reason) {
+  async function addBan(name, reason, expiresAt = null) {
     const id = currentServerId.value
     return optimisticAdd(
       bans,
-      { name, reason, uuid: null },
-      () => api.banPlayer(id, name, reason || null),
-      (r) => ({ name: r.name, uuid: r.uuid || null, reason: r.reason })
+      { name, reason, uuid: null, expiresAt },
+      () => api.banPlayer(id, name, reason || null, expiresAt),
+      (r) => ({ name: r.name, uuid: r.uuid || null, reason: r.reason, expiresAt: r.expiresAt ?? null })
     )
   }
 

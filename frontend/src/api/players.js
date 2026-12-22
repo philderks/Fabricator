@@ -14,6 +14,10 @@ export async function getOnlinePlayers(serverId) {
   return get(`/api/servers/${serverId}/players/online`)
 }
 
+export async function getPlayerData(serverId, uuid) {
+  return get(`/api/servers/${serverId}/players/${uuid}/data`)
+}
+
 export async function addToWhitelist(serverId, name) {
   return post(`/api/servers/${serverId}/players/whitelist`, { name })
 }
@@ -38,8 +42,8 @@ export async function removeOp(serverId, name) {
   return del(`/api/servers/${serverId}/players/ops`, { name })
 }
 
-export async function banPlayer(serverId, name, reason) {
-  return post(`/api/servers/${serverId}/players/bans`, { name, reason })
+export async function banPlayer(serverId, name, reason, expires = null) {
+  return post(`/api/servers/${serverId}/players/bans`, { name, reason, ...(expires ? { expires } : {}) })
 }
 
 export async function unbanPlayer(serverId, name) {

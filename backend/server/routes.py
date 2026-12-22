@@ -810,6 +810,8 @@ def create_server():
 
     # Schedules are only written through the /schedules routes, which validate them.
     data.pop('schedules', None)
+    # Likewise the status page options, through their own route.
+    data.pop('statusPage', None)
     # Only the import route may register a folder outside the server root.
     data.pop('external', None)
 
@@ -1551,16 +1553,22 @@ def _server_icon_path(server: dict) -> Path:
     return _registry().resolve_install_path(server) / SERVER_ICON
 
 
+def existing_server_icon(server: dict) -> Path | None:
+    """The server's icon file, or None. A symlink is refused, not followed: the
+    icon is readable by tokens and on the public status page, which would
+    otherwise serve whatever file the link points at."""
+    path = _server_icon_path(server)
+    return path if path.is_file() and not path.is_symlink() else None
+
+
 @server_bp.route('/servers/<server_id>/icon', methods=['GET'])
 @require_server
 def get_server_icon(server_id, server):
     try:
-        path = _server_icon_path(server)
+        path = existing_server_icon(server)
     except ValueError as exc:
         return jsonify({'error': str(exc)}), 400
-    # A symlink is refused, not followed: this route is token-readable, and
-    # send_file would otherwise serve whatever file the link points at.
-    if not path.is_file() or path.is_symlink():
+    if path is None:
         return jsonify({'error': 'No server icon'}), 404
     return send_file(path, mimetype='image/png', max_age=0)
 

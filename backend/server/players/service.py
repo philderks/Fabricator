@@ -17,8 +17,9 @@ The whitelist-active runtime toggle is tracked here keyed by manager identity
 (via started_at) so that a stop/start cycle naturally re-initialises from the
 persisted enforce-whitelist property.
 """
+import logging
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 from backend.server.players import files as players_files
@@ -34,8 +35,15 @@ BANS_FILE = "banned-players.json"
 BANS_IP_FILE = "banned-ips.json"
 USERCACHE_FILE = "usercache.json"
 FORGOTTEN_FILE = ".fabricator/forgotten-players.json"
+TEMP_BANS_FILE = ".fabricator/temp-bans.json"
 
 _USERCACHE_EXPIRY_FORMAT = "%Y-%m-%d %H:%M:%S %z"
+_BAN_DATE_FORMAT = "%Y-%m-%d %H:%M:%S %z"
+# How much later than our record a ban file's `created` may be and still be
+# the ban we sent (the server writes it a moment after the command).
+_BAN_CREATED_TOLERANCE = timedelta(seconds=60)
+
+logger = logging.getLogger(__name__)
 
 
 class ServerStateError(Exception):
@@ -202,23 +210,30 @@ def deop_player(registry, server, name: str) -> dict:
 
 # ----------------- bans --------------------------------------------------
 
-def ban_player(registry, server, name: str, reason: Optional[str] = None) -> dict:
+def ban_player(registry, server, name: str, reason: Optional[str] = None,
+               expires: Optional[datetime] = None) -> dict:
+    """Ban ``name``; ``expires`` (UTC) makes it a temp ban, see TEMP_BANS_FILE."""
     server_id = str(server["id"])
+    install_path = _install_path(registry, server)
+    banned_at = datetime.now(timezone.utc)
     if _is_running(registry, server_id):
         command = f"ban {name}" if not reason else f"ban {name} {reason}"
+        # vanilla ignores `ban` for an already-banned name; pardon first so the new ban replaces it
+        if players_files.find_entry_by_name(players_files.read_json_list(install_path, BANS_FILE), name):
+            _send_naming_player(registry, server, name, f"pardon {name}")
         _send_naming_player(registry, server, name, command)
-        return {"name": name, "reason": reason}
+        _record_temp_ban(install_path, name, expires, banned_at)
+        return {"name": name, "reason": reason, "expiresAt": _iso_z(expires)}
 
-    install_path = _install_path(registry, server)
     uid = _resolve_uuid_for_addition(install_path, server, name)
     entries = players_files.read_json_list(install_path, BANS_FILE)
     existing = players_files.find_entry_by_name(entries, name)
     payload = {
         "uuid": uid,
         "name": name,
-        "created": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S %z"),
+        "created": banned_at.strftime(_BAN_DATE_FORMAT),
         "source": "Fabricator",
-        "expires": "forever",
+        "expires": expires.strftime(_BAN_DATE_FORMAT) if expires else "forever",
         "reason": reason or "Banned by an operator.",
     }
     if existing:
@@ -226,23 +241,201 @@ def ban_player(registry, server, name: str, reason: Optional[str] = None) -> dic
     else:
         entries.append(payload)
     players_files.write_json_list(install_path, BANS_FILE, entries)
-    return {"name": name, "reason": reason, "uuid": uid}
+    _record_temp_ban(install_path, name, expires, banned_at, uid)
+    return {"name": name, "reason": reason, "uuid": uid, "expiresAt": _iso_z(expires)}
 
 
 def unban_player(registry, server, name: str) -> dict:
     server_id = str(server["id"])
+    install_path = _install_path(registry, server)
     if _is_running(registry, server_id):
         _send_naming_player(registry, server, name, f"pardon {name}")
+        _record_temp_ban(install_path, name, None, None)
         return {"name": name}
 
-    install_path = _install_path(registry, server)
     entries = players_files.read_json_list(install_path, BANS_FILE)
     entry = players_files.find_entry_by_name(entries, name)
     if not entry:
         raise PlayerNotInList(name)
     entries.remove(entry)
     players_files.write_json_list(install_path, BANS_FILE, entries)
+    _record_temp_ban(install_path, name, None, None)
     return {"name": name}
+
+
+# ----------------- temp bans ---------------------------------------------
+#
+# Vanilla's `ban` takes no duration, and a running server keeps the ban list
+# in memory and rewrites banned-players.json on every change, so an `expires`
+# edited into the file then is ignored and overwritten. A temp ban is
+# therefore also recorded in TEMP_BANS_FILE: expire_temp_bans() pardons due
+# ones on running servers, and apply_temp_bans() writes the date into the file
+# just before launch (or drops the entry if due) so vanilla enforces it from
+# then on. A ban the record no longer describes (pardoned or re-banned outside
+# Fabricator) is left alone and the record dropped.
+
+def _iso_z(value: Optional[datetime]) -> Optional[str]:
+    return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z") if value else None
+
+
+def _parse_iso_z(raw) -> Optional[datetime]:
+    try:
+        value = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return value if value.tzinfo else None
+
+
+def _parse_ban_date(raw) -> Optional[datetime]:
+    """A ban file's `created`/`expires`; None for "forever" or unreadable."""
+    try:
+        return datetime.strptime(str(raw), _BAN_DATE_FORMAT)
+    except ValueError:
+        return None
+
+
+def _temp_bans(install_path) -> Dict[str, dict]:
+    """Recorded temp bans as lowercased name → record."""
+    records = players_files.read_json_list(install_path, TEMP_BANS_FILE)
+    return {
+        str(r["name"]).lower(): r
+        for r in records if "name" in r and _parse_iso_z(r.get("expiresAt"))
+    }
+
+
+def _write_temp_bans(install_path, bans: Dict[str, dict]) -> None:
+    players_files.write_json_list(install_path, TEMP_BANS_FILE, list(bans.values()))
+
+
+def _record_temp_ban(install_path, name: str, expires: Optional[datetime],
+                     banned_at: Optional[datetime], uid: Optional[str] = None) -> None:
+    """Record a temp ban for ``name``, or drop its record when ``expires`` is None."""
+    bans = _temp_bans(install_path)
+    if expires is None:
+        if bans.pop(name.lower(), None) is not None:
+            _write_temp_bans(install_path, bans)
+        return
+    if uid is None:
+        cached = players_files.find_entry_by_name(
+            players_files.read_json_list(install_path, USERCACHE_FILE), name)
+        uid = cached.get("uuid") if cached else None
+    record = {"name": name, "expiresAt": _iso_z(expires), "bannedAt": _iso_z(banned_at)}
+    if uid:
+        record["uuid"] = uid
+    bans[name.lower()] = record
+    _write_temp_bans(install_path, bans)
+
+
+def _is_our_ban(entry: Optional[dict], record: dict) -> bool:
+    """Whether the ban file ``entry`` is still the ban ``record`` describes."""
+    if entry is None:
+        return False  # pardoned outside Fabricator
+    created = _parse_ban_date(entry.get("created"))
+    banned_at = _parse_iso_z(record.get("bannedAt"))
+    if created is None or banned_at is None:
+        return True
+    return abs(created - banned_at) <= _BAN_CREATED_TOLERANCE
+
+
+def _is_due(record: dict, now: datetime) -> bool:
+    return _parse_iso_z(record["expiresAt"]) <= now
+
+
+def visible_bans(install_path, entries: list) -> list:
+    """``entries`` (banned-players.json) without expired bans, each with ``expiresAt``."""
+    temp = _temp_bans(install_path)
+    now = datetime.now(timezone.utc)
+    visible = []
+    for entry in entries:
+        record = temp.get(str(entry.get("name", "")).lower())
+        if record and _is_our_ban(entry, record):
+            expires = _parse_iso_z(record["expiresAt"])
+        else:
+            expires = _parse_ban_date(entry.get("expires"))
+        if expires is not None and expires <= now:
+            continue
+        visible.append({**entry, "expiresAt": _iso_z(expires)})
+    return visible
+
+
+def apply_temp_bans(install_path) -> None:
+    """Write recorded temp bans into banned-players.json, dropping due ones.
+
+    Called with the server stopped, just before it launches; from then on
+    vanilla enforces the date itself, so the records are cleared.
+    """
+    bans = _temp_bans(install_path)
+    if not bans:
+        return
+    entries = players_files.read_json_list(install_path, BANS_FILE)
+    now = datetime.now(timezone.utc)
+    for record in bans.values():
+        entry = players_files.find_entry_by_name(entries, record["name"])
+        if not _is_our_ban(entry, record):
+            continue
+        if _is_due(record, now):
+            entries.remove(entry)
+        else:
+            entry["expires"] = _parse_iso_z(record["expiresAt"]).strftime(_BAN_DATE_FORMAT)
+    players_files.write_json_list(install_path, BANS_FILE, entries)
+    _write_temp_bans(install_path, {})
+
+
+def expire_server_temp_bans(registry, server) -> None:
+    """Pardon due temp bans on a running server. The caller holds the server lock."""
+    install_path = _install_path(registry, server)
+    bans = _temp_bans(install_path)
+    now = datetime.now(timezone.utc)
+    due = [key for key, record in bans.items() if _is_due(record, now)]
+    if not due or not _is_running(registry, str(server["id"])):
+        return  # a stopped server's due bans go at the next launch
+    entries = players_files.read_json_list(install_path, BANS_FILE)
+    for key in due:
+        record = bans[key]
+        if _is_our_ban(players_files.find_entry_by_name(entries, record["name"]), record):
+            try:
+                _send_naming_player(registry, server, record["name"], f"pardon {record['name']}")
+            except ServerStateError as exc:
+                logger.info("Temp ban of %s not lifted yet: %s", record["name"], exc)
+                continue  # retried next run, or dropped by apply_temp_bans
+        del bans[key]
+    _write_temp_bans(install_path, bans)
+
+
+def expire_temp_bans() -> None:
+    """Scheduler entry point: expire_server_temp_bans for every server."""
+    from backend.server import storage
+    from backend.server.locks import try_acquire
+    from backend.server.registry import get_server_process_registry
+
+    registry = get_server_process_registry()
+    for server in storage.get_all_servers():
+        lock = try_acquire(str(server["id"]))
+        if lock is None:
+            continue  # busy (install, restore, a players route): next minute
+        try:
+            expire_server_temp_bans(registry, server)
+        except Exception:
+            logger.warning("Could not expire temp bans for %s", server.get("id"), exc_info=True)
+        finally:
+            lock.release()
+
+
+def register_temp_ban_job() -> None:
+    """Run expire_temp_bans once a minute on the shared backup scheduler."""
+    from backend.backups import scheduler as sched_mod
+
+    if not sched_mod._initialised or sched_mod._is_disabled():
+        return
+    sched_mod.scheduler.add_job(
+        id="temp-ban-expiry",
+        func="backend.server.players.service:expire_temp_bans",
+        trigger="interval",
+        minutes=1,
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+    )
 
 
 # ----------------- kick (running-only) -----------------------------------

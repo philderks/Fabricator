@@ -1,6 +1,7 @@
 """HTTP routes for the player-management feature."""
 import logging
 import re
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -10,6 +11,7 @@ from backend.server import storage
 from backend.server.players import files as players_files
 from backend.server.players import lastseen as players_lastseen
 from backend.server.players import live as players_live
+from backend.server.players import playerdata as players_playerdata
 from backend.server.players import service as players_service
 from backend.server.players.mojang import MojangUnavailable, PlayerNotFound
 from backend.server.registry import get_server_process_registry
@@ -64,6 +66,30 @@ def _validate_reason(raw):
     return raw, None
 
 
+_MAX_BAN_DAYS = 3650
+
+
+def _validate_expires(raw):
+    """Optional temp-ban end: ISO-8601 with a timezone, in the future, ≤ 10 years."""
+    if raw is None or raw == "":
+        return None, None
+    try:
+        value = datetime.fromisoformat(raw.replace("Z", "+00:00")) if isinstance(raw, str) else None
+    except ValueError:
+        value = None
+    if value is None:
+        return None, (jsonify({"error": "Expiry must be an ISO-8601 date and time, e.g. 2026-12-25T10:00:00Z"}), 400)
+    if value.tzinfo is None:
+        return None, (jsonify({"error": "Expiry must include a timezone, e.g. 2026-12-25T10:00:00Z"}), 400)
+    value = value.astimezone(timezone.utc).replace(microsecond=0)
+    now = datetime.now(timezone.utc)
+    if value <= now:
+        return None, (jsonify({"error": "Expiry must be in the future"}), 400)
+    if value > now + timedelta(days=_MAX_BAN_DAYS):
+        return None, (jsonify({"error": "Expiry can be at most 10 years ahead"}), 400)
+    return value, None
+
+
 def _validate_ip(raw: Optional[str]):
     if not isinstance(raw, str) or not _IP_RE.match(raw):
         return None, (
@@ -92,7 +118,9 @@ def get_state(server_id, server):
     install_path = registry.resolve_install_path(server)
     whitelist = players_files.read_json_list(install_path, players_service.WHITELIST_FILE)
     ops = players_files.read_json_list(install_path, players_service.OPS_FILE)
-    bans = players_files.read_json_list(install_path, players_service.BANS_FILE)
+    bans = players_service.visible_bans(
+        install_path, players_files.read_json_list(install_path, players_service.BANS_FILE),
+    )
     ip_bans = players_files.read_json_list(install_path, players_service.BANS_IP_FILE)
     known = players_service.visible_known_players(
         install_path, server,
@@ -117,6 +145,41 @@ def get_state(server_id, server):
 @require_server
 def get_online(server_id, server):
     return jsonify(players_live.list_online(_registry(), server))
+
+
+@players_bp.route("/servers/<server_id>/players/<uuid>/data", methods=["GET"])
+@require_server
+def get_player_data(server_id, server, uuid):
+    if not players_lastseen.is_valid_uuid(uuid):
+        return jsonify({"error": "Invalid player UUID"}), 400
+    uuid = uuid.lower()  # Minecraft names the files in lowercase
+    registry = _registry()
+    try:
+        install_path = registry.resolve_install_path(server)
+        level_name = players_lastseen.read_level_name(install_path, server)
+        data = players_playerdata.load_player_data(install_path, level_name, uuid)
+    except (ValueError, OSError, players_playerdata.PlayerDataError) as exc:
+        # The cause can name host paths, so it goes to the log, not the client.
+        logger.warning("Could not read player data on server %s: %s", server_id, exc.__cause__ or exc)
+        return jsonify({"error": "The saved player data could not be read"}), 422
+    if data is None:
+        return jsonify({"error": "No saved data for this player yet"}), 404
+    return jsonify({**data, "online": _is_online(registry, server, install_path, uuid)})
+
+
+def _is_online(registry, server, install_path: Path, uuid: str) -> bool:
+    # Online players are tracked by name and often have no UUID yet, so also
+    # match by the name usercache.json holds for this UUID.
+    usercache = players_files.read_json_list(install_path, players_service.USERCACHE_FILE)
+    names = {
+        str(entry.get("name")).lower()
+        for entry in usercache
+        if str(entry.get("uuid")).lower() == uuid
+    }
+    return any(
+        str(player["uuid"]).lower() == uuid or player["name"].lower() in names
+        for player in players_live.list_online(registry, server)
+    )
 
 
 # ---------- whitelist -------------------------------------------------
@@ -226,7 +289,10 @@ def bans_add(server_id, server):
     reason, err = _validate_reason(data.get("reason"))
     if err:
         return err
-    return _execute(players_service.ban_player, _registry(), server, name, reason=reason)
+    expires, err = _validate_expires(data.get("expires"))
+    if err:
+        return err
+    return _execute(players_service.ban_player, _registry(), server, name, reason=reason, expires=expires)
 
 
 @players_bp.route("/servers/<server_id>/players/bans", methods=["DELETE"])

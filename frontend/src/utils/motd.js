@@ -138,6 +138,11 @@ export function wrapMotd(raw, width = MOTD_WIDTH) {
   return parseMotd(raw).flatMap((line) => wrapLine(line, width))
 }
 
+// Those lines as plain text on one line, for screen readers.
+export function motdText(lines) {
+  return lines.map((line) => line.map((seg) => seg.text).join('').trim()).filter(Boolean).join(' ')
+}
+
 // Leading spaces, wherever they sit among the line's opening § codes, are
 // what centring replaces.
 function stripLeadingSpaces(line) {

@@ -16,6 +16,7 @@ import pytest
 
 from backend.server.players.routes import _patch_server_property
 from backend.utils.time import iso_z_from_timestamp
+from tests.test_nbt import Int, encode
 
 
 # ---------------------------------------------------------------------------
@@ -164,6 +165,83 @@ def test_state_known_player_last_seen_null_when_never_joined(client, tmp_servers
     assert resp.status_code == 200
     known = resp.get_json()["knownPlayers"]
     assert known[0]["lastSeen"] is None
+
+
+# ---------------------------------------------------------------------------
+# GET /servers/<id>/players/<uuid>/data (issue #128)
+# ---------------------------------------------------------------------------
+
+_DATA_UUID = "abcdef11-2222-3333-4444-555555555555"
+
+
+def _seed_player_data(tmp_root, server_id: str, content: bytes) -> Path:
+    install = _seed_server(Path(tmp_root), server_id)
+    folder = install / "world" / "playerdata"
+    folder.mkdir(parents=True)
+    (folder / f"{_DATA_UUID}.dat").write_bytes(content)
+    return install
+
+
+def test_player_data_returns_summary(client, tmp_servers_root):
+    _seed_player_data(tmp_servers_root, "srv_data", encode({"XpLevel": Int(7)}))
+
+    # Uppercase finds the lowercase file too.
+    resp = client.get(f"/api/servers/srv_data/players/{_DATA_UUID.upper()}/data")
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert set(body) == {
+        "health", "maxHealth", "foodLevel", "saturation", "xpLevel", "gameMode", "position",
+        "dimension", "respawn", "inventory", "equipment", "enderChest", "dataVersion",
+        "savedAt", "online",
+    }
+    assert body["xpLevel"] == 7
+    assert body["online"] is False
+
+
+@pytest.mark.parametrize("name, tracked_uuid, expected", [
+    ("Steve", None, True),          # matched through usercache.json
+    ("Renamed", _DATA_UUID, True),  # matched by UUID
+    ("Alex", None, False),
+])
+def test_player_data_online_flag(
+    client, tmp_servers_root, monkeypatch, name, tracked_uuid, expected
+):
+    install = _seed_player_data(tmp_servers_root, "srv_dataonline", encode({}))
+    from backend.server.players import files as players_files
+    players_files.write_json_list(install, "usercache.json", [
+        {"uuid": _DATA_UUID, "name": "Steve"},
+    ])
+    monkeypatch.setattr(
+        "backend.server.players.routes.players_live.list_online",
+        lambda registry, server: [{"name": name, "uuid": tracked_uuid, "joinedAt": ""}],
+    )
+
+    resp = client.get(f"/api/servers/srv_dataonline/players/{_DATA_UUID}/data")
+    assert resp.get_json()["online"] is expected
+
+
+def test_player_data_malformed_uuid(client, tmp_servers_root):
+    _seed_server(Path(tmp_servers_root), "srv_databad")
+    resp = client.get("/api/servers/srv_databad/players/not-a-uuid/data")
+    assert resp.status_code == 400
+
+
+def test_player_data_missing_file(client, tmp_servers_root):
+    _seed_server(Path(tmp_servers_root), "srv_datanone")
+    resp = client.get(f"/api/servers/srv_datanone/players/{_DATA_UUID}/data")
+    assert resp.status_code == 404
+    assert "No saved data" in resp.get_json()["error"]
+
+
+def test_player_data_corrupt_file_leaks_no_path(client, tmp_servers_root):
+    _seed_player_data(tmp_servers_root, "srv_datacorrupt", b"\x1f\x8bbroken")
+    resp = client.get(f"/api/servers/srv_datacorrupt/players/{_DATA_UUID}/data")
+    assert resp.status_code == 422
+    assert set(resp.get_json()) == {"error"}
+    text = resp.get_data(as_text=True)
+    assert str(tmp_servers_root) not in text
+    assert ".dat" not in text
+    assert "Traceback" not in text
 
 
 # ---------------------------------------------------------------------------
@@ -417,3 +495,52 @@ def test_known_delete_running_server_hides_player_from_state(client, tmp_servers
 
     state = client.get("/api/servers/srv_forgetrun/players/state").get_json()
     assert state["knownPlayers"] == []
+
+
+# ---------------------------------------------------------------------------
+# POST /servers/<id>/players/bans — temp bans (issue #132)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("expires,message", [
+    ("2000-01-01T00:00:00Z", "future"),
+    ("next tuesday", "ISO-8601"),
+    ("2999-01-01T00:00:00", "timezone"),
+    ("2999-01-01T00:00:00Z", "10 years"),
+    (12345, "ISO-8601"),
+])
+def test_ban_post_invalid_expires_returns_400(client, tmp_servers_root, expires, message):
+    _seed_server(Path(tmp_servers_root), "srv_tempbad")
+    resp = client.post(
+        "/api/servers/srv_tempbad/players/bans",
+        json={"name": "Linus", "expires": expires},
+        content_type="application/json",
+    )
+    assert resp.status_code == 400
+    assert message in resp.get_json()["error"]
+
+
+def test_ban_post_temp_ban_on_stopped_server_shows_in_state(client, tmp_servers_root, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from backend.server.players import files as players_files
+
+    install = _seed_server(Path(tmp_servers_root), "srv_temp")
+    monkeypatch.setattr(
+        "backend.server.players.service.mojang_resolve_name",
+        lambda *_: "11111111-2222-3333-4444-555555555555",
+    )
+    until = (datetime.now(timezone.utc) + timedelta(days=1)).replace(microsecond=0)
+    # Sent with an offset; stored and reported in UTC.
+    sent = until.astimezone(timezone(timedelta(hours=2))).isoformat()
+
+    resp = client.post(
+        "/api/servers/srv_temp/players/bans",
+        json={"name": "Linus", "expires": sent},
+        content_type="application/json",
+    )
+    assert resp.status_code == 200
+    entry = players_files.read_json_list(install, "banned-players.json")[0]
+    assert entry["expires"] == until.strftime("%Y-%m-%d %H:%M:%S +0000")
+
+    state = client.get("/api/servers/srv_temp/players/state").get_json()
+    assert state["bans"][0]["name"] == "Linus"
+    assert state["bans"][0]["expiresAt"] == until.isoformat().replace("+00:00", "Z")
