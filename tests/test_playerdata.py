@@ -174,7 +174,17 @@ def test_missing_fields_are_null(tmp_path):
     assert data.pop("inventory") == []
     assert data.pop("enderChest") == []
     assert data.pop("equipment") == _NO_EQUIPMENT
+    assert data.pop("maxHealth") == 20.0
     assert set(data.values()) == {None}
+
+
+def test_max_health_defaults_when_not_stored(tmp_path):
+    # Real files only list attributes that differ from their default.
+    _write(tmp_path, {"attributes": List([
+        Compound({"id": String("minecraft:attack_damage"), "base": Double(1.0)}),
+        Compound({"id": String("minecraft:movement_speed"), "base": Double(0.1)}),
+    ])})
+    assert _load(tmp_path)["maxHealth"] == 20.0
 
 
 def test_unexpected_types_do_not_crash(tmp_path):
@@ -184,7 +194,10 @@ def test_unexpected_types_do_not_crash(tmp_path):
         "Dimension": Compound({}),
         "Pos": List([Double(1.0)]),
         "respawn": Compound({"pos": String("here")}),
-        "attributes": List([Compound({"id": List([])}), Compound({})]),
+        "attributes": List([
+            Compound({"id": List([])}), Compound({}),
+            Compound({"id": String("minecraft:max_health"), "base": String("x")}),
+        ]),
         "equipment": List([]),
         "Inventory": List([
             Compound({"Slot": Byte(0)}),

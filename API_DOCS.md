@@ -780,7 +780,8 @@ every Minecraft version.
 
 `respawn`, `position` and the scalar fields are `null` when the file does not hold them. `gameMode`
 is `survival`, `creative`, `adventure` or `spectator`. `maxHealth` is the attribute's base value,
-without modifiers. Inventory slots `0`-`8` are the hotbar and `9`-`35` the main inventory; ender
+without modifiers, and falls back to the vanilla default of `20` when the file does not store the
+attribute. Inventory slots `0`-`8` are the hotbar and `9`-`35` the main inventory; ender
 chest slots are `0`-`26`. `customName` is present only on renamed items. While `online` is `true`
 the data is still the last save (`savedAt`), not live.
 

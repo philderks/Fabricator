@@ -21,6 +21,8 @@ _OVERWORLD = "minecraft:overworld"
 # Numeric dimension ids, used before 1.16.
 _LEGACY_DIMENSIONS = {-1: "minecraft:the_nether", 0: _OVERWORLD, 1: "minecraft:the_end"}
 _MAX_HEALTH_IDS = {"max_health", "generic.max_health", "generic.maxHealth"}
+# Minecraft omits the max_health attribute from the player file while it is at this default.
+_DEFAULT_MAX_HEALTH = 20.0
 # Equipment slot -> its Inventory slot number before 1.21.5.
 _LEGACY_EQUIPMENT = {"head": 103, "chest": 102, "legs": 101, "feet": 100, "offhand": -106}
 
@@ -142,7 +144,7 @@ def _max_health(raw: Dict[str, Any]) -> Optional[float]:
         name = entry.get("id", entry.get("Name"))
         if isinstance(name, str) and name.removeprefix("minecraft:") in _MAX_HEALTH_IDS:
             return _number(entry.get("base", entry.get("Base")))
-    return None
+    return _DEFAULT_MAX_HEALTH
 
 
 def _items_by_slot(value) -> Dict[int, Dict[str, Any]]:
