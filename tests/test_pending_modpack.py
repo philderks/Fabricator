@@ -421,4 +421,7 @@ def test_session_install_with_a_modpack_is_unchanged(authed_client, tmp_servers_
             "modpack": {"source": "project", "project_id": "PACK123"},
         })
         assert resp.status_code == 202
-        _wait(server_id)
+        final = _wait(server_id)
+
+    assert final["phase"] == "done"
+    assert final.get("modpack_installed") is True
