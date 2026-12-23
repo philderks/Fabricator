@@ -68,6 +68,8 @@ _MANAGE = [
     ("POST", "/api/servers/<server_id>/start"),
     ("POST", "/api/servers/<server_id>/stop"),
     ("POST", "/api/servers/<server_id>/restart"),
+    # The optional ``modpack`` body field is rejected for tokens in the route
+    # (modpack installs are "never" — overrides can plant an @args_file).
     ("POST", "/api/servers/<server_id>/install"),
     ("POST", "/api/modrinth/mod/<mod_id>/install"),
     ("DELETE", "/api/servers/<server_id>/mods"),
