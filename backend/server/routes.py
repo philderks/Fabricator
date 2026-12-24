@@ -1904,9 +1904,21 @@ def install_server(server_id, server):
     # once it saw the loader finish, which meant closing the screen or
     # refreshing lost the pack entirely (#63). Stored on the server record so
     # it is visible to anyone debugging a half-finished create.
-    modpack_intent = pending_modpack.normalize_intent(
-        (request.get_json(silent=True) or {}).get('modpack')
-    )
+    body = request.get_json(silent=True)
+    modpack_param = body.get('modpack') if isinstance(body, dict) else None
+
+    # A modpack's overrides can plant files anywhere under the server root (an
+    # @args_file included), which is why modpack installs are bucketed "never".
+    # This route is in the manage bucket, so honouring the field for a token
+    # caller would smuggle that reach in through the back door. Rejected rather
+    # than ignored, before anything is persisted, so an attempt is visible
+    # instead of quietly installing a bare loader. Session behaviour unchanged.
+    if modpack_param is not None and is_token_request():
+        return jsonify({
+            'error': 'modpack is not accepted for token-authenticated requests'
+        }), 400
+
+    modpack_intent = pending_modpack.normalize_intent(modpack_param)
 
     installer = _get_installer(loader, install_path)
     if not installer:

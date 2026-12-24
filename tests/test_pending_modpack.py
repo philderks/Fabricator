@@ -356,3 +356,72 @@ def test_plain_string_version_lists_are_accepted(tmp_servers_root):
     from backend.server.routes import _pack_loader_version
     prepared = _prepared(tmp_servers_root, loader_version="0.16.14")
     assert _pack_loader_version(_FakeInstaller(["0.16.14"]), prepared, "1.21.1") == "0.16.14"
+
+
+# ---------------------------------------------------------------------------
+# Token callers — /install is in the manage bucket, but a modpack install is
+# "never" (overrides can plant files anywhere, an @args_file included). The
+# modpack field must not smuggle that reach in through /install.
+# ---------------------------------------------------------------------------
+
+def _manage_bearer():
+    from backend.auth import service
+    service.set_mcp_enabled(True)
+    return {"Authorization": f"Bearer {service.create_token('t', 'manage')['token']}"}
+
+
+def test_manage_token_cannot_install_a_modpack_via_install(auth_client, tmp_servers_root):
+    from backend.server import storage
+
+    server_id = _seed("7")["id"]
+    _install_progress_module().clear(server_id)
+    headers = _manage_bearer()
+
+    resp = auth_client.post(f"/api/servers/{server_id}/install", headers=headers, json={
+        "modpack": {"source": "project", "project_id": "PACK123"},
+    })
+    assert resp.status_code == 400
+    assert "modpack" in resp.get_json()["error"]
+    assert storage.get_server(server_id).get("pendingModpack") is None
+
+    # Positive control: the direct modpack route is closed to this token too.
+    resp = auth_client.post("/api/modrinth/modpack/PACK123/install",
+                            headers=headers, json={"server_id": server_id})
+    assert resp.status_code == 403
+
+
+def test_manage_token_install_without_a_modpack_still_works(auth_client, tmp_servers_root):
+    server_id = _seed("8")["id"]
+    _install_progress_module().clear(server_id)
+
+    with patch.dict("os.environ", {"FABRICATOR_SKIP_JAVA_CHECK": "1"}), \
+         patch("backend.server.installer.fabric.FabricInstaller.install_with_config",
+               return_value=OK_RESULT):
+        resp = auth_client.post(f"/api/servers/{server_id}/install",
+                                headers=_manage_bearer())
+        assert resp.status_code == 202
+        final = _wait(server_id)
+
+    assert final["phase"] == "done"
+
+
+def test_session_install_with_a_modpack_is_unchanged(authed_client, tmp_servers_root):
+    server_id = _seed("9")["id"]
+    _install_progress_module().clear(server_id)
+
+    with patch.dict("os.environ", {"FABRICATOR_SKIP_JAVA_CHECK": "1"}), \
+         patch("backend.server.installer.fabric.FabricInstaller.install_with_config",
+               return_value=OK_RESULT), \
+         patch("backend.modrinth.pending.prepare",
+               return_value=_prepared(tmp_servers_root)), \
+         patch("backend.modrinth.client.ModrinthClient.install_mrpack_archive",
+               return_value={"files_installed": [], "files_skipped": [],
+                             "uncertain_mod_files": [], "missing_files": []}):
+        resp = authed_client.post(f"/api/servers/{server_id}/install", json={
+            "modpack": {"source": "project", "project_id": "PACK123"},
+        })
+        assert resp.status_code == 202
+        final = _wait(server_id)
+
+    assert final["phase"] == "done"
+    assert final.get("modpack_installed") is True
