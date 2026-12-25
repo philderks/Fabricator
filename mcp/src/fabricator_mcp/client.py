@@ -12,8 +12,9 @@ now that the panel rejects it server-side.
 RETRY POLICY. Retried, bounded: request timeouts and the gateway codes
 502/503/504 (up to three attempts, backing off), and 429 exactly once, honouring
 the panel's own ``retry_after`` up to a cap. Never retried: 401, 403, 400, 404,
-500, connection refused, DNS failure, TLS failure. Those are facts about the
-configuration, not weather.
+405, any other non-2xx, 500, connection refused, DNS failure, TLS failure. Those are facts about the
+configuration, not weather. A PATCH is not resent after a timeout or gateway
+code either: the panel may already have applied it.
 """
 from __future__ import annotations
 
@@ -27,12 +28,15 @@ from fabricator_mcp.config import PanelConfig
 from fabricator_mcp.errors import (
     PanelAuthError,
     PanelForbiddenError,
+    PanelMethodNotAllowedError,
     PanelNotFoundError,
     PanelRateLimitError,
     PanelRequestError,
+    PanelRouteNotFoundError,
     PanelScopeError,
     PanelTimeoutError,
     PanelTlsError,
+    PanelTokenGateError,
     PanelUnavailableError,
     PanelUnreachableError,
 )
@@ -54,6 +58,12 @@ _AUTH_MESSAGE = (
     "and has not been revoked, and that MCP access is still enabled in the "
     "panel's Settings, under Model Context Protocol. This is not retried."
 )
+
+#: The token gate's exact 403 body (backend/auth/__init__.py).
+_TOKEN_GATE_BODY = {"error": "forbidden for token"}
+#: A JSON 404 with one of these exact messages is the route missing, not a
+#: resource. The second is the panel's /api catch-all (backend/core/app.py).
+_ROUTE_NOT_FOUND = frozenset({"Not Found", "endpoint not found"})
 
 
 def _clean_params(params: "Mapping[str, Any] | None") -> "dict[str, Any] | None":
@@ -80,13 +90,18 @@ def _body(response: httpx.Response) -> Any:
         return None
 
 
-def _error_text(response: httpx.Response) -> str:
+def _panel_error(response: httpx.Response) -> "str | None":
+    """The panel's own JSON error message, or None for a bare framework response."""
     payload = _body(response)
     if isinstance(payload, dict):
         message = payload.get("error") or payload.get("message")
         if isinstance(message, str) and message.strip():
-            return message.strip()
-    return response.text.strip()[:200] or f"HTTP {response.status_code}"
+            return message.strip()[:200]
+    return None
+
+
+def _error_text(response: httpx.Response) -> str:
+    return _panel_error(response) or response.text.strip()[:200] or f"HTTP {response.status_code}"
 
 
 def _retry_after(response: httpx.Response) -> float:
@@ -147,6 +162,7 @@ class PanelClient:
         params: "Mapping[str, Any] | None" = None,
         json: Any = None,
     ) -> Any:
+        max_attempts = 1 if method == "PATCH" else MAX_ATTEMPTS
         attempt = 0
         rate_limit_retries = 0
 
@@ -157,12 +173,12 @@ class PanelClient:
                     method, path, params=_clean_params(params), json=json
                 )
             except httpx.TimeoutException as exc:
-                if attempt < MAX_ATTEMPTS:
+                if attempt < max_attempts:
                     await self._sleep(BACKOFF_SECONDS[attempt - 1])
                     continue
                 raise PanelTimeoutError(
                     f"The panel at {self._config.url} did not respond in time "
-                    f"after {attempt} attempts."
+                    f"after {attempt} attempt(s)."
                 ) from exc
             except httpx.ConnectError as exc:
                 if _is_tls_failure(exc):
@@ -196,8 +212,10 @@ class PanelClient:
                         "panel's Settings, under Model Context Protocol. This "
                         "is not retried."
                     )
-                raise PanelForbiddenError(
-                    "The panel refuses this route for every token "
+                # Exact body match, not substring: only the gate's own answer is typed.
+                gate = _body(response) == _TOKEN_GATE_BODY
+                raise (PanelTokenGateError if gate else PanelForbiddenError)(
+                    f"The panel refuses {method} {path} for every token "
                     f"({detail}). No tool should reach this, so it points at a "
                     "version mismatch between this package and the panel, or a "
                     "permission ruling that changed. Update rather than retry."
@@ -214,11 +232,11 @@ class PanelClient:
                 )
 
             if status in RETRY_STATUSES:
-                if attempt < MAX_ATTEMPTS:
+                if attempt < max_attempts:
                     await self._sleep(BACKOFF_SECONDS[attempt - 1])
                     continue
                 raise PanelUnavailableError(
-                    f"The panel returned {status} after {attempt} attempts: "
+                    f"The panel returned {status} after {attempt} attempt(s): "
                     f"{_error_text(response)}"
                 )
 
@@ -226,14 +244,30 @@ class PanelClient:
                 raise PanelRequestError(f"The panel rejected the request: {_error_text(response)}")
 
             if status == 404:
-                raise PanelNotFoundError(
-                    f"Not found: {_error_text(response)}. If this is a tool that "
-                    f"should exist, the panel may be older than this package."
+                detail = _panel_error(response)
+                if detail and detail not in _ROUTE_NOT_FOUND:
+                    # the panel's own answer: the thing is absent, not the route
+                    raise PanelNotFoundError(f"Not found: {detail}.")
+                raise PanelRouteNotFoundError(
+                    f"{method} {path} was not found (404). The panel may be "
+                    f"older than this package; update the panel."
+                )
+
+            if status == 405:
+                raise PanelMethodNotAllowedError(
+                    f"The panel does not support {method} {path} (405); it is "
+                    f"likely older than this package. Update the panel."
                 )
 
             if status >= 500:
                 raise PanelUnavailableError(
                     f"The panel returned {status}: {_error_text(response)}"
+                )
+
+            if not response.is_success:
+                # 3xx/other 4xx: never hand a non-2xx body back as a result.
+                raise PanelRequestError(
+                    f"The panel returned {status} for {method} {path}: {_error_text(response)}"
                 )
 
             if status == 204 or not response.content:

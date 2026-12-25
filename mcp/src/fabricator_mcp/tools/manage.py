@@ -13,7 +13,16 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
+import httpx
+
 from fabricator_mcp.client import PanelClient
+from fabricator_mcp.errors import (
+    PanelError,
+    PanelMethodNotAllowedError,
+    PanelTimeoutError,
+    PanelUnavailableError,
+    PanelUnreachableError,
+)
 from fabricator_mcp.projection import drop_empty, project_server
 
 ACTIONS = ("start", "stop", "restart")
@@ -122,6 +131,77 @@ async def update_or_install_mod(
         "message": payload.get("message"),
         "file": payload.get("file"),
     })
+
+
+def _is_flat_name(value: Any) -> bool:
+    return (
+        isinstance(value, str) and value == value.strip() and value not in ("", ".", "..")
+        and not any(c in value for c in "/\\\0") and ".." not in value
+        and value.isprintable()
+    )
+
+
+async def set_mod_enabled(
+    client: PanelClient, server_id: str, filename: str, enabled: bool
+) -> dict[str, Any]:
+    """Rename one jar between ``x.jar`` and ``x.jar.disabled`` (reversible)."""
+    server_id = _require_server_id(server_id)
+    if type(enabled) is not bool:  # strict: no "true" or 1
+        raise ValueError("enabled must be true or false")
+    lowered = filename.lower() if isinstance(filename, str) else ""
+    stem = lowered.removesuffix(".disabled").removesuffix(".jar")
+    if not _is_flat_name(filename) or not stem or not lowered.endswith((".jar", ".jar.disabled")):
+        raise ValueError(
+            f"filename must be a plain .jar or .jar.disabled name from "
+            f"list_installed_mods. {NESTED_MOD_GUIDANCE}"
+        )
+
+    try:
+        payload = await client.request(
+            "PATCH",
+            f"/api/servers/{server_id}/mods",
+            json={"filenames": [filename], "enabled": enabled},
+        )
+    except PanelMethodNotAllowedError:
+        return {
+            "success": False,
+            "supported": False,
+            "filename": filename,
+            "message": "This panel cannot enable or disable mods; update the panel "
+            "to a release that supports it.",
+        }
+    except (PanelTimeoutError, PanelUnavailableError, PanelUnreachableError) as exc:
+        if isinstance(exc.__cause__, httpx.ConnectError):
+            raise  # never connected, so nothing was renamed
+        raise type(exc)(
+            f"{str(exc).rstrip('.')}. Whether the jar was renamed is unknown. Check "
+            "list_installed_mods before trying again."
+        ) from exc
+
+    payload = payload if isinstance(payload, dict) else {}
+    renamed, errors = payload.get("renamed"), payload.get("errors")
+    if (
+        payload.get("success") is not True
+        or not isinstance(renamed, dict) or not isinstance(errors, list)
+        or not all(_is_flat_name(k) and _is_flat_name(v) for k, v in renamed.items())
+        or not all(
+            isinstance(e, dict) and isinstance(e.get("filename"), str) and isinstance(e.get("error"), str)
+            for e in errors
+        )
+    ):
+        raise PanelError(
+            "The panel returned an unexpected response to the mod toggle, so "
+            "whether the jar was renamed is unknown. Check list_installed_mods."
+        )
+
+    errors = [{"filename": e["filename"], "error": e["error"][:200]} for e in errors]
+    return {
+        "success": not errors,
+        "filename": filename,
+        "enabled": enabled,
+        "renamed": renamed,
+        "errors": errors,
+    }
 
 
 async def remove_mods(
