@@ -467,8 +467,8 @@ const onHistoryNext = () => {
 }
 
 .console-page__icon-btn.is-active {
-  background: rgba(249, 115, 22, 0.12);
-  border-color: rgba(249, 115, 22, 0.35);
+  background: rgba(45, 212, 191, 0.12);
+  border-color: rgba(45, 212, 191, 0.35);
   color: var(--primary);
 }
 

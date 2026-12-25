@@ -150,6 +150,8 @@ const isPending = computed(() => props.serverStatus.status === 'pending')
   justify-content: space-between;
   padding: 0 var(--space-5);
   border-bottom: 1px solid var(--border-color);
+  background: linear-gradient(180deg, rgba(18, 28, 37, 0.92), rgba(11, 17, 23, 0.88));
+  backdrop-filter: blur(8px);
   flex-shrink: 0;
 }
 
@@ -162,7 +164,8 @@ const isPending = computed(() => props.serverStatus.status === 'pending')
 
 .app-topbar__title {
   font-size: var(--text-lg);
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: -0.3px;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;

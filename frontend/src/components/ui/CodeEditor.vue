@@ -77,7 +77,7 @@ const appTheme = EditorView.theme(
     '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--primary)' },
     '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection':
       { backgroundColor: 'var(--secondary-hover)' },
-    '.cm-activeLine': { backgroundColor: 'rgba(249, 115, 22, 0.06)' },
+    '.cm-activeLine': { backgroundColor: 'rgba(45, 212, 191, 0.06)' },
     '.cm-gutters': {
       backgroundColor: 'var(--bg-secondary)',
       color: 'var(--text-disabled)',
@@ -97,9 +97,9 @@ const appTheme = EditorView.theme(
       color: 'var(--text-primary)',
       border: '1px solid var(--border-color)',
     },
-    '.cm-searchMatch': { backgroundColor: 'rgba(249, 115, 22, 0.25)' },
+    '.cm-searchMatch': { backgroundColor: 'rgba(45, 212, 191, 0.25)' },
     '.cm-searchMatch.cm-searchMatch-selected': {
-      backgroundColor: 'rgba(249, 115, 22, 0.5)',
+      backgroundColor: 'rgba(45, 212, 191, 0.5)',
     },
   },
   { dark: true }

@@ -81,6 +81,21 @@ const autoStartOptions = [
   },
 ]
 
+// Per-browser skin switch. Deliberately a radio group (not a toggle) so the
+// two named designs are self-explanatory and the choice is persisted.
+const designOptions = [
+  {
+    value: 'modern',
+    label: 'settings.display.designModern',
+    hint: 'settings.display.designModernHint',
+  },
+  {
+    value: 'classic',
+    label: 'settings.display.designClassic',
+    hint: 'settings.display.designClassicHint',
+  },
+]
+
 // Mirror the sidebar's update pill: show the backend's reported version
 // (which may be "unknown" on dev checkouts without a .fabricator_version
 // file) and fall back to the bundled package.json version only if absent.
@@ -216,6 +231,28 @@ onMounted(async () => {
     </Panel>
 
     <Panel v-if="activeSection === 'display'" :title="$t('settings.sections.display')">
+      <p class="general-settings__autostart-intro">{{ $t('settings.display.designLabel') }}</p>
+      <div class="general-settings__autostart" role="radiogroup" :aria-label="$t('settings.display.designLabel')">
+        <label
+          v-for="opt in designOptions"
+          :key="opt.value"
+          class="general-settings__autostart-option"
+          :class="{ 'general-settings__autostart-option--active': prefs.uiDesign === opt.value }"
+        >
+          <input
+            type="radio"
+            name="ui-design"
+            :value="opt.value"
+            :checked="prefs.uiDesign === opt.value"
+            @change="prefs.uiDesign = opt.value"
+          />
+          <span class="general-settings__autostart-text">
+            <span class="general-settings__autostart-label">{{ $t(opt.label) }}</span>
+            <span class="general-settings__autostart-hint">{{ $t(opt.hint) }}</span>
+          </span>
+        </label>
+      </div>
+
       <ToggleRow
         :model-value="prefs.memoryUnit === 'MB'"
         :label="$t('settings.display.ramMb')"
