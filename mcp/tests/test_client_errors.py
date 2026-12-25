@@ -19,12 +19,14 @@ from fabricator_mcp.errors import (
     PanelNotFoundError,
     PanelRateLimitError,
     PanelRequestError,
+    PanelRouteNotFoundError,
     PanelScopeError,
     PanelTimeoutError,
     PanelTlsError,
     PanelUnavailableError,
     PanelUnreachableError,
 )
+from fabricator_mcp.tools.manage import set_mod_enabled
 
 pytestmark = pytest.mark.anyio
 
@@ -118,13 +120,87 @@ async def test_400_carries_the_panel_message_and_is_not_retried():
     assert "java_path" in str(exc.value)
 
 
-async def test_404_is_not_retried_and_hints_at_panel_age():
+async def test_404_for_a_missing_resource_is_not_blamed_on_panel_age():
+    """The panel's own JSON 404 means the thing is absent, not the route."""
     recorder = status(404, {"error": "Server not found"})
     async with client_for(recorder) as client:
         with pytest.raises(PanelNotFoundError) as exc:
             await client.get("/api/servers/nope")
     assert recorder.calls == 1
+    message = str(exc.value)
+    assert "Server not found" in message
+    assert "older" not in message.lower()
+    assert "version" not in message.lower()
+
+
+async def test_404_without_a_panel_body_may_hint_at_panel_age():
+    """A bare framework 404 (no JSON error) is what an unknown route looks like."""
+    def _responder(_request, _attempt):
+        return httpx.Response(404, text="<!doctype html><title>404 Not Found</title>")
+
+    recorder = Recorder(_responder)
+    async with client_for(recorder) as client:
+        with pytest.raises(PanelNotFoundError) as exc:
+            await client.get("/api/servers/s1/new-thing")
+    assert recorder.calls == 1
     assert "older" in str(exc.value)
+
+
+async def test_the_panels_unknown_endpoint_404_is_a_missing_route():
+    """The JSON catch-all in backend/core/app.py: the route is absent, not a resource."""
+    path = "/api/servers/s1/new-thing"
+    recorder = status(404, {"error": "endpoint not found", "path": path})
+    async with client_for(recorder) as client:
+        with pytest.raises(PanelRouteNotFoundError) as exc:
+            await client.get(path)
+    assert recorder.calls == 1
+    assert "older" in str(exc.value)
+
+
+async def test_a_missing_server_is_not_typed_as_a_missing_route():
+    recorder = status(404, {"error": "Server not found"})
+    async with client_for(recorder) as client:
+        with pytest.raises(PanelNotFoundError) as exc:
+            await client.get("/api/servers/nope")
+    assert not isinstance(exc.value, PanelRouteNotFoundError)
+
+
+# --- telling the three "it did not work" causes apart -----------------------
+
+async def test_missing_manage_permission_is_not_called_a_version_problem():
+    recorder = status(403, {"error": "insufficient scope"})
+    async with client_for(recorder) as client:
+        with pytest.raises(PanelScopeError) as exc:
+            await client.post("/api/servers/s1/start")
+    message = str(exc.value).lower()
+    assert "manage" in message
+    assert "older" not in message and "version" not in message
+    assert recorder.calls == 1
+
+
+async def test_an_unsupported_route_names_the_request_and_the_panel_version():
+    """An older panel's token gate 403s a method/route it does not know."""
+    recorder = status(403, {"error": "forbidden for token"})
+    async with client_for(recorder) as client:
+        with pytest.raises(PanelForbiddenError) as exc:
+            await client.post("/api/servers/s1/new-thing")
+    message = str(exc.value)
+    assert "POST /api/servers/s1/new-thing" in message
+    assert "older" in message.lower() or "version" in message.lower()
+    assert "read-only" not in message          # not a scope problem
+    assert recorder.calls == 1
+
+
+@pytest.mark.parametrize("code", [500, 503])
+async def test_an_unavailable_panel_is_not_called_a_permission_or_version_problem(code):
+    recorder = status(code, {"error": "database locked"})
+    async with client_for(recorder) as client:
+        with pytest.raises(PanelUnavailableError) as exc:
+            await client.get("/api/servers")
+    message = str(exc.value).lower()
+    assert str(code) in message
+    for wrong_cause in ("older", "version", "scope", "manage", "permission"):
+        assert wrong_cause not in message
 
 
 async def test_500_is_not_retried():
@@ -167,6 +243,21 @@ async def test_timeout_retries_then_surfaces():
         with pytest.raises(PanelTimeoutError):
             await client.get("/api/servers")
     assert recorder.calls == MAX_ATTEMPTS
+
+
+@pytest.mark.parametrize("answer,error", [
+    (httpx.Response(503, json={"error": "upstream down"}), PanelUnavailableError),
+    (httpx.Response(504, json={"error": "upstream down"}), PanelUnavailableError),
+    (httpx.ReadTimeout("too slow"), PanelTimeoutError),
+])
+async def test_an_ambiguous_mod_toggle_is_sent_once_and_keeps_its_error_type(answer, error):
+    """The rename may have happened before the answer was lost, so never resend it."""
+    recorder = Recorder(lambda _request, _attempt: answer)
+    async with client_for(recorder) as client:
+        with pytest.raises(error) as exc:
+            await set_mod_enabled(client, "s1", "sodium.jar", False)
+    assert [r.method for r in recorder.requests] == ["PATCH"]
+    assert "list_installed_mods" in str(exc.value)
 
 
 async def test_rate_limit_retries_exactly_once():
@@ -263,6 +354,7 @@ async def test_no_error_message_ever_contains_the_token():
         (400, {"error": "bad"}),
         (404, {"error": "nope"}),
         (500, {"error": "boom"}),
+        (503, {"error": "down"}),
     ]
     for code, payload in cases:
         recorder = status(code, payload)

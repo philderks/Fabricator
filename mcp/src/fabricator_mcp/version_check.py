@@ -53,7 +53,9 @@ def parse_version(value: object) -> Optional[tuple[int, ...]]:
 
     numbers: list[int] = []
     for part in text.split("."):
-        if not part.isdigit():
+        # ASCII and bounded: "²".isdigit() is True but int() rejects it, and a
+        # huge digit run trips int()'s max-digits guard.
+        if not (part.isascii() and part.isdigit()) or len(part) > 9:
             break  # stop at the first non-numeric segment, keep what came before
         numbers.append(int(part))
     return tuple(numbers) or None
@@ -87,9 +89,37 @@ def warning_for(
         return None
 
     return (
-        f"fabricator-mcp: this panel reports version {str(panel_version).strip()}, "
+        f"fabricator-mcp: this panel reports version {_shown(panel)}, "
         f"but this package expects at least {minimum}. Some tools may return 403 "
         f"or 404 until the panel is updated. Starting anyway."
+    )
+
+
+def _shown(parsed: tuple[int, ...]) -> str:
+    # The parsed form, never the raw panel string: that could carry newlines.
+    return ".".join(map(str, parsed))
+
+
+#: GHSA-pj7c-m9g4-2gr6 affects panels >= 1.2.0 and <= 1.9.0 (inclusive).
+ADVISORY_ID = "GHSA-pj7c-m9g4-2gr6"
+ADVISORY_AFFECTED = ((1, 2, 0), (1, 9, 0))
+ADVISORY_PATCHED = "1.10.0"
+
+
+def security_warning_for(panel_version: object) -> Optional[str]:
+    """One advisory line for an affected panel, or None (including no version)."""
+    panel = parse_version(panel_version)
+    if panel is None:
+        return None
+    current, low = _padded(panel, ADVISORY_AFFECTED[0])
+    _, high = _padded(panel, ADVISORY_AFFECTED[1])
+    if not low <= current <= high:  # tuples of ints, so 1.10.0 > 1.9.0
+        return None
+    return (
+        f"fabricator-mcp: this panel reports version {_shown(panel)}, which is "
+        f"affected by security advisory {ADVISORY_ID}. Upgrade the panel to "
+        f"{ADVISORY_PATCHED} or later, or revoke its manage-scope MCP tokens in "
+        f"Settings until it is upgraded. Starting anyway."
     )
 
 
@@ -117,10 +147,11 @@ def warn_if_panel_is_old(
     target = stream if stream is not None else sys.stderr
     try:
         version = anyio.run(_fetch_panel_version, config, transport)
+        # Ranges do not overlap today (skew < 1.1.0, advisory >= 1.2.0): one line.
+        message = security_warning_for(version) or warning_for(version)
     except Exception:  # noqa: BLE001 - a failed probe must never block startup
         return None
 
-    message = warning_for(version)
     if message:
         print(message, file=target)
     return message
