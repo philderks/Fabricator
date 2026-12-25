@@ -15,7 +15,30 @@
 
 </div>
 
----
+**Bedrock crossplay (optional):** a per-server toggle.
+Fabricator installs GeyserMC + Floodgate, registers **NetherNet** with
+[Warden](https://agent.warden.cloud) — Geyser's own signaling service, free and
+anonymous — and provisions one [playit.gg](https://playit.gg) UDP tunnel for
+**RakNet**. It patches Geyser's `config.yml` for both transports, sets
+`enforce-secure-profile=false` so Bedrock players can chat, and shows each
+address with its Bedrock version range (NetherNet: 26.50+, 26.40+ may work;
+RakNet: every version). Requires Linux.
+
+A free Warden claim link is surfaced in the panel: claiming pins the
+`<name>.wdn.gg` address to an account, but joining works without it. Warden only
+signals and never relays game traffic, so NetherNet needs the host to be
+reachable (LAN, VPN, or a forwarded port); the playit RakNet tunnel needs no
+port forwarding.
+
+> **NetherNet resource pack:** while crossplay is on, Geyser's integrated
+> resource pack is switched off. That pack is transferred inside the Bedrock
+> session itself and a relay can drop the connection part-way through
+> (`RTC_CLOSE_REASON_SCTP_TIMEOUT`), so a NetherNet client might never reach the
+> login screen. Packs referenced through `resource-pack-urls` are downloaded by
+> the client over plain HTTP and keep working, as does the RakNet address.
+> Warden does not rate limit healthy check-ins; Fabricator still watches the log
+> and restarts the server automatically (at most twice) if a registration is
+> rejected, so a dead address cannot linger silently.
 
 <div align="center">
   <img src="assets/screenshots/overview.png" alt="Fabricator dashboard — server overview" width="1280" />
@@ -46,6 +69,7 @@
 | ▶️ | **Auto-start**: always, never, or last-state restore | ✅ Available |
 | ☕ | **Managed Java runtimes**: downloaded and pinned per server | ✅ Available |
 | 🌐 | **playit.gg tunnels**: public access without port forwarding | ✅ Available |
+| 🧱 | **Bedrock crossplay**: Geyser + Floodgate, Warden NetherNet + playit RakNet addresses, version hints, self-healing registration | ✅ Available |
 | 🐳 | **Docker**: single multi-arch (amd64/arm64) image, runs non-root | ✅ Available |
 | ⌨️ | **CLI** (`fabricator`): `status`, `start`/`stop`, `update`, `version`, `uninstall` | ✅ Available |
 | ⬆️ | **Self-update**: from the web UI, or via the CLI or install script | ✅ Available |
@@ -357,6 +381,7 @@ Projects built by the community. They are not maintained by Fabricator.
 > **A note on AI usage:** I use Claude while developing Fabricator. It lets me ship features and fixes faster than my free time would otherwise allow. I review and test every change myself before it is released, and backend tests run on every pull request. If you'd rather not run AI-assisted software, that's a fair choice, and I'd rather you know upfront.
 
 ---
+
 
 ## Contributing
 

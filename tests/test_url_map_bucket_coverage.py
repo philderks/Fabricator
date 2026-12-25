@@ -53,8 +53,8 @@ def test_read_and_manage_counts():
     counts = Counter(BUCKETS.values())
     assert counts["read"] == 36
     assert counts["manage"] == 8
-    assert counts["never"] == 84
-    assert sum(counts.values()) == 128
+    assert counts["never"] == 90
+    assert sum(counts.values()) == 134
 
 
 def test_the_console_and_settings_routes_are_never():
