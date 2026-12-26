@@ -1,15 +1,7 @@
 /**
  * The generated MCP client configuration — the SINGLE place its shape lives.
  *
- * The launch channel is these two constants and nothing else. Today the server
- * is installed straight from the repository, because the package is not on PyPI
- * yet. When it is published, the swap is:
- *
- *   command: 'uvx'
- *   args: ['fabricator-mcp']
- *
- * and nothing else in the panel or the package changes. Keep the same wording
- * in mcp/README.md, which is the only other place this pair is written down.
+ * Keep the launch command in sync with mcp/README.md and API_DOCS.md.
  *
  * The token always rides in `env`, never in `args`: a command line is readable
  * by every process on the machine and lands in shell history. The panel URL
@@ -17,11 +9,7 @@
  */
 export const MCP_CLIENT_LAUNCH = {
   command: 'uvx',
-  args: [
-    '--from',
-    'git+https://github.com/philderks/Fabricator@dev#subdirectory=mcp',
-    'fabricator-mcp'
-  ]
+  args: ['fabricator-panel-mcp']
 }
 
 export const MCP_TOKEN_PLACEHOLDER = 'YOUR_TOKEN_HERE'
