@@ -40,6 +40,14 @@ class PanelForbiddenError(PanelError):
     """
 
 
+class PanelTokenGateError(PanelForbiddenError):
+    """The token gate's exact 403 ``{"error": "forbidden for token"}``.
+
+    An older panel answers a route missing from its permission table this way,
+    so a caller with a strictly read-only fallback may catch this, and only this.
+    """
+
+
 # --- request / route problems: never retried --------------------------------
 
 class PanelRequestError(PanelError):
@@ -48,6 +56,17 @@ class PanelRequestError(PanelError):
 
 class PanelNotFoundError(PanelError):
     """404. The route or the thing it addresses is not there."""
+
+
+class PanelRouteNotFoundError(PanelNotFoundError):
+    """404 for the route itself: a bare framework 404 or JSON ``Not Found``.
+
+    Never raised for a resource 404 such as ``Server not found``.
+    """
+
+
+class PanelMethodNotAllowedError(PanelError):
+    """405. The route exists but not for this method: a panel older than the tool."""
 
 
 # --- transport and availability ---------------------------------------------

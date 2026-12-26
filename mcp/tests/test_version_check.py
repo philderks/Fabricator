@@ -10,6 +10,7 @@ from fabricator_mcp.config import PanelConfig
 from fabricator_mcp.version_check import (
     MINIMUM_PANEL_VERSION,
     parse_version,
+    security_warning_for,
     warn_if_panel_is_old,
     warning_for,
 )
@@ -154,3 +155,79 @@ def test_a_broken_panel_response_does_not_stop_startup():
         _CONFIG, transport=httpx.MockTransport(handler), stream=stream
     ) is None
     assert stream.getvalue() == ""
+
+
+# --- security advisory GHSA-pj7c-m9g4-2gr6 -------------------------------------
+# Affected: >= 1.2.0 and <= 1.9.0. Patched: 1.10.0.
+
+_ADVISORY = "GHSA-pj7c-m9g4-2gr6"
+
+
+@pytest.mark.parametrize(
+    "affected", ["1.2.0", "v1.2.0", "1.2", "1.5.3", "1.9.0", "V1.9.0", " 1.9.0 ", "1.9.0+build7"]
+)
+def test_an_affected_panel_gets_the_security_warning(affected):
+    message = security_warning_for(affected)
+    assert message is not None
+    assert _ADVISORY in message
+
+
+@pytest.mark.parametrize(
+    "unaffected",
+    ["1.1.9", "1.1.0", "1.0.3", "0.9.0", "1.10.0", "v1.10.0", "1.10", "1.10.1", "1.11.0", "2.0.0"],
+)
+def test_a_panel_outside_the_affected_range_gets_no_security_warning(unaffected):
+    """1.10.0 must not compare as text, where "1.10.0" < "1.9.0"."""
+    assert security_warning_for(unaffected) is None
+
+
+@pytest.mark.parametrize("value", ["unknown", "", "   ", None, "abc", "nightly-abc123", 19])
+def test_no_usable_version_means_no_security_warning(value):
+    """Nothing was checked, so no vulnerability is claimed."""
+    assert security_warning_for(value) is None
+
+
+def test_the_security_warning_says_what_to_do():
+    message = security_warning_for("1.9.0")
+    assert "1.9.0" in message                  # what they have
+    assert "1.10.0" in message                 # the patched release
+    lowered = message.lower()
+    assert "upgrade" in lowered
+    assert "revoke" in lowered and "manage" in lowered
+    assert "Starting anyway" in message
+    assert "\n" not in message.strip()         # one line
+
+
+def test_an_affected_panel_warns_once_at_startup_and_still_starts():
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(200, json={"panel_version": "1.9.0"})
+
+    stream = io.StringIO()
+    message = warn_if_panel_is_old(
+        _CONFIG, transport=httpx.MockTransport(handler), stream=stream
+    )
+
+    written = stream.getvalue()
+    assert message is not None and _ADVISORY in message
+    assert written.count(_ADVISORY) == 1
+    assert written.strip().count("\n") == 0
+    assert _CONFIG.token not in written
+    assert len(requests) == 1                  # the existing single probe, no second call
+
+
+@pytest.mark.parametrize("version", ["1.10.0", "1.1.0", "9.9.9", "unknown"])
+def test_startup_writes_no_security_warning_outside_the_range(version):
+    message, written = _run({"panel_version": version})
+    assert message is None
+    assert written == ""
+
+
+def test_a_panel_below_the_skew_marker_gets_only_the_skew_warning():
+    """1.0.3 predates the advisory's range; it must not be told it is affected."""
+    message, written = _run({"panel_version": "1.0.3"})
+    assert message is not None
+    assert _ADVISORY not in written
+    assert written.count("fabricator-mcp:") == 1

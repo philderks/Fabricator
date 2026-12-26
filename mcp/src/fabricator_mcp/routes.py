@@ -59,6 +59,8 @@ TOOL_ROUTES: dict[str, tuple[tuple[str, str], ...]] = {
     "search_modpacks": (("GET", "/api/modrinth/modpacks/search"),),
     "get_mod_version": (("GET", "/api/modrinth/version/<version_id>"),),
     "check_installed_mod_updates": (
+        ("GET", "/api/modrinth/servers/<server_id>/updates"),
+        # legacy fallback for panels without the native updates route
         ("GET", "/api/servers/<server_id>"),
         ("GET", "/api/servers/<server_id>/mods"),
         ("GET", "/api/modrinth/servers/<server_id>/resolve-installed"),
@@ -84,6 +86,35 @@ TOOL_ROUTES: dict[str, tuple[tuple[str, str], ...]] = {
     "check_mod_compatibility": (
         ("GET", "/api/modrinth/project/<project_id>/resolve-version"),
     ),
+    "check_missing_dependencies": (
+        ("GET", "/api/modrinth/servers/<server_id>/project/<project_id>/missing-dependencies"),
+    ),
+    "get_server_health": (
+        ("GET", "/api/servers/<server_id>"),
+        ("GET", "/api/servers/<server_id>/metrics"),
+        ("GET", "/api/servers/<server_id>/install/progress"),
+    ),
+    "diagnose_server": (
+        ("GET", "/api/servers/<server_id>"),
+        ("GET", "/api/servers/<server_id>/metrics"),
+        ("GET", "/api/servers/<server_id>/install/progress"),
+        ("GET", "/api/servers/<server_id>/java-status"),
+        ("GET", "/api/servers/<server_id>/backup-summary"),
+        ("GET", "/api/servers/<server_id>/logs"),
+    ),
+    "check_upgrade_readiness": (
+        ("GET", "/api/servers/<server_id>"),
+        ("GET", "/api/loaders/<loader>/versions/game"),
+        # only for loaders with a separate build (Fabric, Quilt, Forge, NeoForge)
+        ("GET", "/api/loaders/<loader>/versions/loader"),
+        ("GET", "/api/java/status"),
+        ("GET", "/api/java/installed"),
+        ("GET", "/api/servers/<server_id>/java-status"),
+        ("GET", "/api/servers/<server_id>/backup-summary"),
+        ("GET", "/api/servers/<server_id>/mods"),
+        ("GET", "/api/modrinth/servers/<server_id>/resolve-installed"),
+        ("GET", "/api/modrinth/project/<project_id>/resolve-version"),
+    ),
     # --- manage -------------------------------------------------------------
     "control_server": (
         ("POST", "/api/servers/<server_id>/start"),
@@ -99,6 +130,9 @@ TOOL_ROUTES: dict[str, tuple[tuple[str, str], ...]] = {
     "remove_mods": (
         ("DELETE", "/api/servers/<server_id>/mods/<path:filename>"),
         ("DELETE", "/api/servers/<server_id>/mods"),
+    ),
+    "set_mod_enabled": (
+        ("PATCH", "/api/servers/<server_id>/mods"),
     ),
 }
 
@@ -125,10 +159,15 @@ TOOL_SCOPES: dict[str, str] = {
     "search_modrinth": READ,
     "get_mod_info": READ,
     "check_mod_compatibility": READ,
+    "check_missing_dependencies": READ,
+    "get_server_health": READ,
+    "diagnose_server": READ,
+    "check_upgrade_readiness": READ,
     "control_server": MANAGE,
     "install_server": MANAGE,
     "update_or_install_mod": MANAGE,
     "remove_mods": MANAGE,
+    "set_mod_enabled": MANAGE,
 }
 
 TOOL_NAMES: tuple[str, ...] = tuple(TOOL_ROUTES)
