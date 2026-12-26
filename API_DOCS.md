@@ -1890,11 +1890,7 @@ token filled in):
   "mcpServers": {
     "fabricator": {
       "command": "uvx",
-      "args": [
-        "--from",
-        "git+https://github.com/philderks/Fabricator@dev#subdirectory=mcp",
-        "fabricator-mcp"
-      ],
+      "args": ["fabricator-panel-mcp"],
       "env": {
         "FABRICATOR_URL": "http://127.0.0.1:5000",
         "FABRICATOR_TOKEN": "YOUR_TOKEN_HERE"
@@ -1904,8 +1900,8 @@ token filled in):
 }
 ```
 
-The package is installed from the repository because it is not on PyPI yet; when it is, `command`
-and `args` become `"uvx"` and `["fabricator-mcp"]` and nothing else changes.
+**If you copied an earlier configuration whose `args` contain `--from`**, replace the entire `args`
+array with `["fabricator-panel-mcp"]`, leave `env` unchanged, and restart your MCP client.
 
 The token goes in `env`, never in `args` — a command line is readable by every process on the
 machine and is written to shell history.
