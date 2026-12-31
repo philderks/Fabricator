@@ -1213,7 +1213,7 @@ Project details. `GET /api/modrinth/mod/<mod_id>` is a legacy alias with identic
 
 All versions of a project. `GET /api/modrinth/mod/<mod_id>/versions` is a legacy alias.
 
-**Query:** `loaders` (repeatable) · `game_versions` (repeatable) · `featured` (bool, optional)
+**Query:** `loaders` (repeatable or comma-separated) · `game_versions` (repeatable or comma-separated) · `featured` (bool, optional)
 
 ```bash
 GET /api/modrinth/project/sodium/versions?loaders=fabric&game_versions=1.20.1

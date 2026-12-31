@@ -158,6 +158,16 @@ def _create_server_backup(install_path: Path) -> str:
     return backup_name
 
 
+def _query_list(name):
+    """Return query values, accepting repeated and comma-separated forms."""
+    return [
+        part.strip()
+        for raw in request.args.getlist(name)
+        for part in raw.split(',')
+        if part.strip()
+    ]
+
+
 def _server_loader_facets(server: dict, fallback_loader: str) -> list:
     """Modrinth loader facets accepted for ``server``.
 
@@ -512,8 +522,8 @@ def get_project(project_id):
 
 @modrinth_bp.route('/mod/<mod_id>/versions', methods=['GET'])
 def get_mod_versions(mod_id):
-    loaders = request.args.getlist('loaders')
-    game_versions = request.args.getlist('game_versions')
+    loaders = _query_list('loaders')
+    game_versions = _query_list('game_versions')
     featured = request.args.get('featured')
 
     featured_bool = None
@@ -534,8 +544,8 @@ def get_mod_versions(mod_id):
 
 @modrinth_bp.route('/project/<project_id>/versions', methods=['GET'])
 def get_project_versions(project_id):
-    loaders = request.args.getlist('loaders')
-    game_versions = request.args.getlist('game_versions')
+    loaders = _query_list('loaders')
+    game_versions = _query_list('game_versions')
     featured = request.args.get('featured')
 
     featured_bool = None
@@ -558,14 +568,10 @@ def get_project_versions(project_id):
 def resolve_project_version(project_id):
     mc_version = request.args.get('mc_version')
     loader = request.args.get('loader')
-    # Optional comma-joined facet chain (plugin servers accept paper/spigot/
-    # bukkit); when present it supersedes the single ``loader`` so a plugin
-    # tagged only 'spigot' still resolves for a Paper server.
-    loaders_raw = request.args.get('loaders')
-    loaders = (
-        [part.strip() for part in loaders_raw.split(',') if part.strip()]
-        if loaders_raw else None
-    )
+    # Optional loader facet chain (plugin servers accept paper/spigot/bukkit);
+    # when present it supersedes the single ``loader`` so a plugin tagged only
+    # 'spigot' still resolves for a Paper server.
+    loaders = _query_list('loaders') or None
 
     if not mc_version:
         return jsonify({"error": "mc_version parameter is required"}), 400

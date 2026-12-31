@@ -35,7 +35,11 @@ export async function getModDetails(modId, options = {}) {
 }
 
 export async function getModVersions(modId, filters = {}, options = {}) {
-  return get(`/api/modrinth/mod/${modId}/versions`, filters, { signal: options.signal })
+  const params = { ...filters }
+  // URLSearchParams turns an array into a comma-joined string; make that
+  // explicit so the backend can parse the loader facet chain consistently.
+  if (Array.isArray(params.loaders)) params.loaders = params.loaders.join(',')
+  return get(`/api/modrinth/mod/${modId}/versions`, params, { signal: options.signal })
 }
 
 /**
