@@ -21,7 +21,11 @@
 
 body {
   font-family: var(--font-sans);
-  background: var(--bg-primary);
+  background:
+    radial-gradient(1200px 640px at 10% -12%, rgba(45, 212, 191, 0.09), transparent 62%),
+    radial-gradient(900px 520px at 92% 0%, rgba(56, 189, 248, 0.06), transparent 58%),
+    var(--bg-primary);
+  background-attachment: fixed;
   color: var(--text-secondary);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -32,23 +36,28 @@ body {
   min-height: 100vh;
 }
 
-/* Colors */
+/* Colors — reskinned palette
+ *
+ * Deep blue-slate surfaces with a teal accent instead of the upstream
+ * orange-on-black scheme. Neutral helper tokens keep component styles from
+ * hardcoding the brand RGB. */
 :root {
   /* Surfaces */
-  --bg-primary: #0f0f0f;
-  --bg-secondary: #141414;
-  --bg-tertiary: #1a1a1a;
+  --bg-primary: #0a0f14;
+  --bg-secondary: #0e141b;
+  --bg-tertiary: #16202a;
+  --bg-elevated: #1b2733;
 
   /* Text */
-  --text-primary: #f1f1f1;
-  --text-secondary: #d4d4d4;
-  --text-muted: #888888;
-  --text-disabled: #555555;
+  --text-primary: #eef6f7;
+  --text-secondary: #c8d6dd;
+  --text-muted: #7f93a1;
+  --text-disabled: #4a5b68;
   --text-on-primary: #ffffff;
 
   /* Borders */
-  --border-color: #1e1e1e;
-  --border-hover: #f97316;
+  --border-color: #1d2b36;
+  --border-hover: #2dd4bf;
 
   /* Status */
   --info: #60a5fa;
@@ -59,12 +68,16 @@ body {
   --danger-dark: #dc2626;
 
   /* Brand
+   * --primary-soft / --primary-ring are tint helpers for active rows, focus
+   * rings and highlight states so components never hardcode the brand RGB.
    * --secondary-hover is a hover-only background utility (no base
    * --secondary token by design — the surface palette is governed by
-   * --bg-* tokens). Used by AppButton ghost-hover and ServerFilesPage. */
-  --primary: #f97316;
-  --primary-dark: #ea6d0e;
-  --secondary-hover: #252525;
+   * --bg-* tokens). */
+  --primary: #2dd4bf;
+  --primary-dark: #14b8a6;
+  --primary-soft: rgba(45, 212, 191, 0.12);
+  --primary-ring: rgba(45, 212, 191, 0.35);
+  --secondary-hover: #1c2833;
 
   /* Spacing scale (4px base) */
   --space-1: 4px;
@@ -77,9 +90,9 @@ body {
   --space-10: 40px;
 
   /* Radii */
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
   --radius-pill: 999px;
 
   /* Typography */
@@ -199,4 +212,132 @@ textarea::placeholder {
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--text-muted);
+}
+
+/* ---------------------------------------------------------------------------
+ * Classic skin — Settings → Display → Interface design
+ *
+ * The modern skin is the default. Selecting "Classic" only sets
+ * `<html data-design="classic">`; these rules restore the upstream palette and
+ * component details without duplicating the whole stylesheet. Selectors carry
+ * an extra attribute so they outrank the scoped component styles that paint
+ * the modern look. Tokens do most of the work; the few remaining literals below
+ * are the exact values upstream used before the reskin.
+ * ------------------------------------------------------------------------- */
+:root[data-design='classic'] {
+  --bg-primary: #0f0f0f;
+  --bg-secondary: #141414;
+  --bg-tertiary: #1a1a1a;
+  --bg-elevated: #1a1a1a;
+
+  --text-primary: #f1f1f1;
+  --text-secondary: #d4d4d4;
+  --text-muted: #888888;
+  --text-disabled: #555555;
+
+  --border-color: #1e1e1e;
+  --border-hover: #f97316;
+
+  --primary: #f97316;
+  --primary-dark: #ea6d0e;
+  --primary-soft: rgba(249, 115, 22, 0.12);
+  --primary-ring: rgba(249, 115, 22, 0.35);
+  --secondary-hover: #252525;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+}
+
+html[data-design='classic'] body {
+  background: var(--bg-primary);
+  background-attachment: initial;
+}
+
+/* Sidebar */
+html[data-design='classic'] .app-sidebar {
+  background: var(--bg-secondary);
+}
+
+html[data-design='classic'] .app-sidebar__brand {
+  font-weight: 600;
+  letter-spacing: -0.3px;
+}
+
+html[data-design='classic'] .app-sidebar__no-server-chip {
+  background: #181818;
+  border-color: #272727;
+  color: #333;
+}
+
+html[data-design='classic'] .app-sidebar__nav-item {
+  position: static;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+html[data-design='classic'] .app-sidebar__nav-item:hover,
+html[data-design='classic'] .app-sidebar__nav-item.is-active {
+  background: var(--bg-tertiary);
+  box-shadow: none;
+}
+
+html[data-design='classic'] .app-sidebar__nav-item--ghost,
+html[data-design='classic'] .app-sidebar__nav-item--ghost:hover {
+  color: #2a2a2a;
+}
+
+html[data-design='classic'] .app-sidebar__update-pill {
+  background: #181818;
+  border-radius: 6px;
+  color: inherit;
+}
+
+html[data-design='classic'] .app-sidebar__update-pill:hover {
+  border-color: #2a2a2a;
+}
+
+html[data-design='classic'] .app-sidebar__update-text {
+  color: #3a3a3a;
+}
+
+html[data-design='classic'] .app-sidebar__update-ver {
+  color: #2e2e2e;
+}
+
+/* Topbar */
+html[data-design='classic'] .app-topbar {
+  background: transparent;
+  backdrop-filter: none;
+}
+
+html[data-design='classic'] .app-topbar__title {
+  font-weight: 600;
+  letter-spacing: normal;
+}
+
+/* Highlighted rows and pills in content pages */
+html[data-design='classic'] .toast-action:hover,
+html[data-design='classic'] .players-page__offline-banner,
+html[data-design='classic'] .filter-pill--active,
+html[data-design='classic'] .role-chip--op.role-chip--on,
+html[data-design='classic'] .console-page__icon-btn.is-active {
+  background: rgba(249, 115, 22, 0.12);
+  border-color: rgba(249, 115, 22, 0.35);
+}
+
+html[data-design='classic'] .players-page__offline-banner {
+  border-color: rgba(249, 115, 22, 0.3);
+}
+
+/* CodeMirror highlights (its theme is injected at runtime, not scoped) */
+html[data-design='classic'] .cm-activeLine {
+  background-color: rgba(249, 115, 22, 0.06);
+}
+
+html[data-design='classic'] .cm-searchMatch {
+  background-color: rgba(249, 115, 22, 0.25);
+}
+
+html[data-design='classic'] .cm-searchMatch.cm-searchMatch-selected {
+  background-color: rgba(249, 115, 22, 0.5);
 }

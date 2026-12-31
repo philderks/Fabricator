@@ -461,7 +461,7 @@ onUnmounted(() => {
   width: var(--sidebar-width);
   min-width: var(--sidebar-width);
   min-height: 0;
-  background: var(--bg-secondary);
+  background: linear-gradient(180deg, #101a24 0%, #0b1117 100%);
   border-right: 1px solid var(--border-color);
   display: flex;
   flex-direction: column;
@@ -650,9 +650,9 @@ onUnmounted(() => {
   /* Wordmark, not a nav label — it carries the header row next to a 24px mark,
      so it sits a step above the --text-sm used for the items below it. */
   font-size: var(--text-md);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--text-primary);
-  letter-spacing: -0.3px;
+  letter-spacing: -0.45px;
   transition: color 0.15s ease;
 }
 
@@ -663,10 +663,10 @@ onUnmounted(() => {
   gap: var(--space-2);
   margin: 10px var(--space-2) var(--space-1);
   padding: var(--space-2) var(--space-3);
-  background: #181818;
-  border: 1px dashed #272727;
+  background: rgba(45, 212, 191, 0.04);
+  border: 1px dashed var(--border-color);
   border-radius: var(--radius-md);
-  color: #333;
+  color: var(--text-disabled);
   font-family: inherit;
   font-size: var(--text-sm);
   font-weight: 500;
@@ -693,6 +693,7 @@ onUnmounted(() => {
 }
 
 .app-sidebar__nav-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -702,17 +703,18 @@ onUnmounted(() => {
   font-size: var(--text-sm);
   font-weight: 500;
   text-decoration: none;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .app-sidebar__nav-item:hover {
-  background: var(--bg-tertiary);
+  background: rgba(45, 212, 191, 0.07);
   color: var(--text-secondary);
 }
 
 .app-sidebar__nav-item.is-active {
-  background: var(--bg-tertiary);
+  background: linear-gradient(90deg, var(--primary-soft), rgba(45, 212, 191, 0.02));
   color: var(--text-primary);
+  box-shadow: inset 2px 0 0 var(--primary);
 }
 
 .app-sidebar__nav-item.is-active .app-sidebar__nav-icon {
@@ -722,7 +724,7 @@ onUnmounted(() => {
 /* Dimmed, non-interactive nav items shown when no server is selected. */
 .app-sidebar__nav-item--ghost,
 .app-sidebar__nav-item--ghost:hover {
-  color: #2a2a2a;
+  color: #2f3d48;
   background: transparent;
   cursor: default;
 }
@@ -755,10 +757,10 @@ onUnmounted(() => {
   align-items: center;
   gap: 6px;
   padding: 5px 9px;
-  background: #181818;
+  background: var(--bg-primary);
   border: 1px solid var(--border-color);
-  border-radius: 6px;
-  color: inherit;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
   font-family: inherit;
   text-align: left;
   width: 100%;
@@ -770,7 +772,7 @@ onUnmounted(() => {
 }
 
 .app-sidebar__update-pill:hover {
-  border-color: #2a2a2a;
+  border-color: var(--border-hover);
 }
 
 .app-sidebar__update-pill:disabled {
@@ -796,12 +798,12 @@ onUnmounted(() => {
 .app-sidebar__update-text {
   flex: 1;
   font-size: var(--text-xs);
-  color: #3a3a3a;
+  color: var(--text-muted);
 }
 
 .app-sidebar__update-ver {
   font-size: 10px;
-  color: #2e2e2e;
+  color: var(--text-disabled);
   font-family: var(--font-mono);
   letter-spacing: 0.02em;
 }

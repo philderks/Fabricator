@@ -472,8 +472,8 @@ function onToggleEnforce(value) {
 
 .players-page__offline-banner {
   padding: var(--space-2) var(--space-3);
-  background: rgba(249, 115, 22, 0.08);
-  border: 1px solid rgba(249, 115, 22, 0.3);
+  background: rgba(45, 212, 191, 0.08);
+  border: 1px solid rgba(45, 212, 191, 0.3);
   border-radius: var(--radius-md);
   color: var(--text-secondary);
   font-size: var(--text-xs);
@@ -546,7 +546,7 @@ function onToggleEnforce(value) {
 .filter-pill:hover { color: var(--text-secondary); }
 
 .filter-pill--active {
-  background: rgba(249, 115, 22, 0.12);
+  background: rgba(45, 212, 191, 0.12);
   border-color: var(--primary);
   color: var(--primary);
 }
@@ -684,8 +684,8 @@ function onToggleEnforce(value) {
   color: var(--success);
 }
 .role-chip--op.role-chip--on {
-  background: rgba(249, 115, 22, 0.12);
-  border-color: rgba(249, 115, 22, 0.35);
+  background: rgba(45, 212, 191, 0.12);
+  border-color: rgba(45, 212, 191, 0.35);
   color: var(--primary);
 }
 

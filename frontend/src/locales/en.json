@@ -473,6 +473,11 @@
       "updateFailed": "Failed to update auto-start"
     },
     "display": {
+      "designLabel": "Interface design",
+      "designModern": "Modern (blue / teal)",
+      "designModernHint": "The current Fabricator look: deep blue-slate panels, teal accents and rounded surfaces.",
+      "designClassic": "Classic (original)",
+      "designClassicHint": "The original upstream look: dark surfaces with orange highlights. Saved in this browser only.",
       "ramMb": "Show RAM in MB on the Overview",
       "ramMbHint": "Off shows the Overview RAM readout in gigabytes; on shows megabytes. Display only — it does not change how much memory the server is allocated.",
       "cpuTotal": "Show total CPU across all cores",
