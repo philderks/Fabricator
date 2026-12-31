@@ -53,8 +53,9 @@ def test_read_and_manage_counts():
     counts = Counter(BUCKETS.values())
     assert counts["read"] == 36
     assert counts["manage"] == 8
-    assert counts["never"] == 90
-    assert sum(counts.values()) == 134
+    # +2 never for #128 (PATCH inventory/stats)
+    assert counts["never"] == 92
+    assert sum(counts.values()) == 136
 
 
 def test_the_console_and_settings_routes_are_never():

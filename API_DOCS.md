@@ -775,7 +775,9 @@ every Minecraft version.
   "enderChest": [],
   "dataVersion": 4325,
   "savedAt": "2026-01-04T12:00:00Z",
-  "online": false
+  "online": false,
+  "inventoryRevision": "9f2c…",
+  "editableStats": ["health", "foodLevel", "respawn"]
 }
 ```
 
@@ -783,10 +785,82 @@ every Minecraft version.
 is `survival`, `creative`, `adventure` or `spectator`. `maxHealth` is the attribute's base value,
 without modifiers, and falls back to the vanilla default of `20` when the file does not store the
 attribute. Inventory slots `0`-`8` are the hotbar and `9`-`35` the main inventory; ender
-chest slots are `0`-`26`. `customName` is present only on renamed items. While `online` is `true`
+chest slots are `0`-`26`. `customName` is present only on renamed items. `maxStackSize` is present
+only on `inventory` / `enderChest` stacks whose count may be raised: a modern `count` Int with an
+explicit `minecraft:max_stack_size` Int component of `1`-`99` and no `minecraft:max_damage`. While `online` is `true`
 the data is still the last save (`savedAt`), not live.
 
+`inventoryRevision` identifies the exact file and bytes summarised, for both edits below. It is
+`null` when the file can't be edited: the server is not stopped, only a `.dat_old` exists, or the
+world folder name or path is unusual (symlinks included).
+
+`editableStats` lists which of `health`, `foodLevel` and `respawn` the stats edit below would
+accept for these bytes, judged by the same tag checks: `health` needs exactly one finite root
+Float `Health` and a saved max health of at least `1`; `foodLevel` exactly one root Int
+`foodLevel` and, if present, exactly one finite Float `foodSaturationLevel`; `respawn` exactly one
+valid root position as described below. It is `[]` whenever `inventoryRevision` is `null`, and
+an edit can still be refused (for example a value that would not change anything).
+
 `400` malformed UUID · `404` no saved data for this player · `422` the data file can't be read.
+
+#### `PATCH /api/servers/<server_id>/players/<uuid>/data/inventory`
+
+Move one stack within the saved inventory, swapping with the target slot if it is occupied,
+remove one stack, or change one stack's count. A move changes only the slot numbers; a removal
+drops only that stack's bytes and shortens the list by one (other slots are not renumbered); a
+count change rewrites only that stack's count value, at its existing width. Session only: API
+tokens are always refused.
+
+**Body (move):** `{ "revision": "<inventoryRevision>", "container": "Inventory", "source": 0, "target": 3 }`
+
+**Body (remove):** `{ "revision": "<inventoryRevision>", "container": "Inventory", "source": 0, "remove": true }`
+
+**Body (count):** `{ "revision": "<inventoryRevision>", "container": "Inventory", "source": 0, "count": 16 }`
+
+The body must have exactly one of these shapes: `target`, `remove` and `count` are mutually exclusive,
+`remove` must be the literal `true`, `count` a plain integer `1`-`99`, and a missing `target` never
+means removal. The stack must hold exactly one count tag: a modern `count` Int or a legacy `Count`
+Byte, currently `1`-`99`. The new count must differ from it and may only be lower, unless the item
+reports a `maxStackSize` (see above), which is then the upper bound. `container` is `Inventory` (slots `0`-`35`) or `EnderItems` (`0`-`26`). The exact previous bytes
+are kept next to the file as `<uuid>.dat.fabricator.bak` (one copy, replaced on each edit); the
+file keeps its mode and modification time, so "last seen" does not move.
+
+**Response:** `{ "inventoryRevision": "<new revision>" }`
+
+`400` malformed UUID or body · `403` token request · `404` no saved data · `409` server not
+stopped, another operation in progress, file not editable, or `revision` is stale (reload and
+retry) · `422` the file can't be read, the edit doesn't fit the data (for example an empty source
+slot, or a count that is unchanged, over the limit or on a malformed count tag), or the write failed; the original file is left as it was.
+
+#### `PATCH /api/servers/<server_id>/players/<uuid>/data/stats`
+
+Set the saved health, hunger and/or respawn position (see `editableStats` above). Only the
+requested values are overwritten in place: the root `Health` (Float), the root `foodLevel` (Int),
+the existing saved respawn coordinates (below), and `foodSaturationLevel` only when it is clamped:
+a food edit that sets `foodLevel` below an existing Float `foodSaturationLevel` lowers saturation
+to the new level; saturation is never raised or added. Nested tags (e.g. a shoulder parrot's) and
+all other decompressed bytes are kept unchanged. Session only, same guards, revision, backup and
+mtime handling as the inventory edit above (both share `inventoryRevision`).
+
+`respawn` rewrites only the x, y, z of an existing root position: a modern `respawn` Compound's
+direct `pos` (Int Array of exactly 3) or legacy root Int `SpawnX`/`SpawnY`/`SpawnZ`. Dimension,
+angle, forced flag and nested lookalikes are never touched, and no position is ever added. The
+limits are an editor policy only: the panel can't verify the world border, build height, a bed or
+anchor, or that the spot is safe; the game may still reset an invalid spawn.
+
+**Body:** `{ "revision": "<inventoryRevision>", "health": 13.5, "foodLevel": 4, "respawn": { "x": 10, "y": 64, "z": -10 } }`
+— at least one of `health` (finite number `1`-`1024`, also at most the saved `maxHealth`),
+`foodLevel` (integer `0`-`20`) and `respawn` (exactly `x`, `y`, `z`; integers, `x`/`z` within
+`±29999984`, `y` `-64`-`319`, inclusive); no other keys. All parts apply together or not at all.
+
+**Response:** `{ "inventoryRevision": "<new revision>" }`
+
+`400` malformed UUID or body · `403` token request · `404` no saved data · `409` server not
+stopped, another operation in progress, file not editable, or `revision` is stale · `422` the file
+can't be read, a requested tag is missing, duplicated or of another type, health is over the saved
+max health, a food edit meets a non-Float or non-finite `foodSaturationLevel`, a respawn edit finds
+no single valid root position (missing, malformed, duplicated, or modern and legacy tags both present), or nothing would
+change (values compare as stored, so health is rounded to Float first).
 
 #### `POST` / `DELETE /api/servers/<server_id>/players/whitelist`
 

@@ -9,7 +9,7 @@ import math
 import os
 import stat
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from backend.server.players import nbt
 from backend.server.players.lastseen import player_file_candidates
@@ -33,17 +33,44 @@ class PlayerDataError(Exception):
 
 def load_player_data(install_path: Path, level_name: str, uuid: str) -> Optional[Dict[str, Any]]:
     """Summarise ``uuid``'s saved data, or None when there is no data file."""
+    found = read_player_file(install_path, level_name, uuid)
+    return None if found is None else summarise(found[1], found[2])
+
+
+def read_player_file(install_path: Path, level_name: str, uuid: str) -> Optional[Tuple[Path, bytes, float]]:
+    """The selected data file with its raw bytes and mtime, or None when there is none."""
     try:
         path = _find_file(install_path, level_name, uuid)
         if path is None:
             return None
         with path.open("rb") as handle:
             mtime = os.fstat(handle.fileno()).st_mtime
-            raw = nbt.decode(handle.read(nbt.MAX_BYTES + 1))
+            data = handle.read(nbt.MAX_BYTES + 1)
     # resolve() raises RuntimeError on a symlink loop, ValueError on a NUL byte.
-    except (OSError, ValueError, RuntimeError, nbt.NbtError) as exc:
+    except (OSError, ValueError, RuntimeError) as exc:
         raise PlayerDataError("The saved player data could not be read") from exc
-    return {**_summarise(raw), "savedAt": iso_z_from_timestamp(mtime)}
+    return path, data, mtime
+
+
+def summarise(data: bytes, mtime: float, editable: bool = False) -> Dict[str, Any]:
+    """The summary; ``editable`` adds ``editableStats`` from the same decode."""
+    try:
+        raw, stats = nbt.decode_editable(data, max_health) if editable else (nbt.decode(data), None)
+    except nbt.NbtError as exc:
+        raise PlayerDataError("The saved player data could not be read") from exc
+    limits = {name: _stack_limits(data, raw, name) for name in ("Inventory", "EnderItems")}
+    summary = {**_summarise(raw, limits), "savedAt": iso_z_from_timestamp(mtime)}
+    return summary if stats is None else {**summary, "editableStats": stats}
+
+
+def _stack_limits(data: bytes, raw: Dict[str, Any], container: str) -> Dict[int, int]:
+    # Only lists holding an explicit max_stack_size pay for the second, offset-tracking pass.
+    if not any(nbt.MAX_STACK_SIZE in _dict(_dict(e).get("components")) for e in _list(raw.get(container))):
+        return {}
+    try:
+        return nbt.stack_limits(data, container)
+    except nbt.NbtError:  # the list can't be edited, so no stack can grow
+        return {}
 
 
 def _find_file(install_path: Path, level_name: str, uuid: str) -> Optional[Path]:
@@ -69,13 +96,13 @@ def _find_file(install_path: Path, level_name: str, uuid: str) -> Optional[Path]
     return None
 
 
-def _summarise(raw: Dict[str, Any]) -> Dict[str, Any]:
-    slots = _items_by_slot(raw.get("Inventory"))
+def _summarise(raw: Dict[str, Any], limits: Dict[str, Dict[int, int]]) -> Dict[str, Any]:
+    slots = _items_by_slot(raw.get("Inventory"), limits["Inventory"])
     worn = _dict(raw.get("equipment"))
-    ender = _items_by_slot(raw.get("EnderItems"))
+    ender = _items_by_slot(raw.get("EnderItems"), limits["EnderItems"])
     return {
         "health": _number(raw.get("Health")),
-        "maxHealth": _max_health(raw),
+        "maxHealth": max_health(raw),
         "foodLevel": _int(raw.get("foodLevel")),
         "saturation": _number(raw.get("foodSaturationLevel")),
         "xpLevel": _int(raw.get("XpLevel")),
@@ -137,7 +164,7 @@ def _respawn(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return {"position": position, "dimension": _dimension(dimension) or _OVERWORLD}
 
 
-def _max_health(raw: Dict[str, Any]) -> Optional[float]:
+def max_health(raw: Dict[str, Any]) -> Optional[float]:
     # shortcut: base value only, apply the attribute's modifiers if modded max health matters
     for entry in _list(raw.get("attributes")) + _list(raw.get("Attributes")):
         entry = _dict(entry)
@@ -147,13 +174,15 @@ def _max_health(raw: Dict[str, Any]) -> Optional[float]:
     return _DEFAULT_MAX_HEALTH
 
 
-def _items_by_slot(value) -> Dict[int, Dict[str, Any]]:
+def _items_by_slot(value, limits: Dict[int, int]) -> Dict[int, Dict[str, Any]]:
     result = {}
     for entry in _list(value):
         item = _item(entry)
         slot = _int(_dict(entry).get("Slot"))
         if item and slot is not None:
             result[slot] = {"slot": slot, **item}
+            if slot in limits:  # only inside the container's range, so never on legacy equipment
+                result[slot]["maxStackSize"] = limits[slot]
     return result
 
 
