@@ -399,7 +399,7 @@ def _build_server_properties(server: dict) -> dict:
         'sync-chunk-writes': server.get('syncChunkWrites', True),
         'use-native-transport': server.get('useNativeTransport', True),
         'online-mode': server.get('onlineMode', True),
-        'enforce-secure-profile': server.get('enforceSecureProfile', True),
+        'enforce-secure-profile': server.get('enforceSecureProfile', False),
         'hide-online-players': server.get('hideOnlinePlayers', False),
         'prevent-proxy-connections': server.get('preventProxyConnections', False),
         'log-ips': server.get('logIps', True),

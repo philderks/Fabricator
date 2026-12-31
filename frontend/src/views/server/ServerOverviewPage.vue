@@ -1,11 +1,12 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import StatCard from '../../components/ui/StatCard.vue'
 import Panel from '../../components/ui/Panel.vue'
 import AppButton from '../../components/ui/AppButton.vue'
 import { installedModDisplayName, installedModInitial } from '../../utils/installedModDisplay'
 import { useServerStore } from '../../stores/server'
 import { usePlayitStore } from '../../stores/playit'
+import { useBedrockStore } from '../../stores/bedrock'
 import { useAuthStore } from '../../stores/auth'
 import { usePreferencesStore } from '../../stores/preferences'
 import { copyToClipboard } from '../../utils/clipboard'
@@ -14,6 +15,7 @@ import { t } from '../../i18n'
 
 const store = useServerStore()
 const playit = usePlayitStore()
+const bedrock = useBedrockStore()
 const prefs = usePreferencesStore()
 const auth = useAuthStore()
 
@@ -111,6 +113,11 @@ const playitLive = computed(() =>
   Boolean(playitTunnel.value?.address && !playitTunnel.value?.disabled_reason)
 )
 
+// ─── Bedrock crossplay — Geyser addresses for this server ──────────────────
+// The setup toggle lives in Settings; here it is only the "connect with
+// Bedrock" rows, shown once playit has published the tunnel addresses.
+const bedrockAddresses = computed(() => (bedrock.enabled ? bedrock.addresses : []))
+
 // TPS is the number that says whether the server is keeping up — CPU% does not.
 // null whenever the runtime isn't reporting it (stopped, or not yet sampled).
 const tpsDisplay = computed(() => {
@@ -150,6 +157,7 @@ const localAddress = computed(() => {
 const copiedKey = ref('')
 let _copyTimeout = null
 let _unsubscribePlayit = null
+let _unsubscribeBedrock = null
 
 async function copyValue(key, value) {
   if (!value) return
@@ -166,12 +174,27 @@ async function copyValue(key, value) {
 onMounted(() => {
   if (auth.managed) return
   _unsubscribePlayit = playit.subscribe()
+  _unsubscribeBedrock = bedrock.subscribe()
 })
+
+// The sidebar switcher keeps this page mounted; follow the new server instead
+// of leaving the previous one's Bedrock address on screen.
+watch(
+  () => store.server?.id,
+  (id) => {
+    if (!auth.managed) bedrock.setServer(id)
+  },
+  { immediate: true }
+)
 
 onUnmounted(() => {
   if (_unsubscribePlayit) {
     _unsubscribePlayit()
     _unsubscribePlayit = null
+  }
+  if (_unsubscribeBedrock) {
+    _unsubscribeBedrock()
+    _unsubscribeBedrock = null
   }
   if (_copyTimeout) clearTimeout(_copyTimeout)
 })
@@ -342,6 +365,29 @@ onUnmounted(() => {
               </dd>
             </div>
 
+            <div
+              v-for="entry in bedrockAddresses"
+              :key="entry.type"
+              class="overview-page__conn-row"
+            >
+              <dt class="overview-page__conn-label">
+                {{ $t('overview.bedrockTransport', { transport: entry.label }) }}
+              </dt>
+              <dd class="overview-page__conn-value overview-page__conn-value--stack">
+                <span class="overview-page__conn-addr">
+                  <code :title="entry.address">{{ entry.address }}</code>
+                  <button
+                    type="button"
+                    class="overview-page__conn-copy"
+                    :class="{ 'is-confirmed': copiedKey === `bedrock-${entry.type}` }"
+                    :aria-label="copiedKey === `bedrock-${entry.type}` ? $t('common.copied') : $t('overview.copyBedrockAddress')"
+                    @click="copyValue(`bedrock-${entry.type}`, entry.address)"
+                  >{{ copiedKey === `bedrock-${entry.type}` ? $t('common.copied') : $t('common.copy') }}</button>
+                </span>
+                <span v-if="entry.hint" class="overview-page__conn-hint">{{ entry.hint }}</span>
+              </dd>
+            </div>
+
             <div class="overview-page__conn-row">
               <dt class="overview-page__conn-label">{{ $t('overview.port') }}</dt>
               <dd class="overview-page__conn-value">
@@ -349,6 +395,20 @@ onUnmounted(() => {
               </dd>
             </div>
           </dl>
+
+          <p v-if="bedrock.netherWarning" class="overview-page__conn-warning">
+            {{ bedrock.netherWarning }}
+          </p>
+
+          <p v-if="bedrock.enabled && bedrock.claimUrl" class="overview-page__conn-note">
+            <a
+              class="overview-page__claim"
+              :href="bedrock.claimUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              :title="$t('properties.bedrock.claimLinkHint', { date: bedrock.claimExpires || '—' })"
+            >{{ $t('properties.bedrock.claimLink') }}</a>
+          </p>
 
           <p class="overview-page__conn-note">
             <template v-if="playitLive">{{ $t('overview.noteWithTunnel') }}</template>
@@ -675,6 +735,35 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
+.overview-page__conn-value--stack {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.overview-page__conn-addr {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.overview-page__conn-hint {
+  font-size: var(--text-xs);
+  color: var(--text-disabled);
+  white-space: nowrap;
+}
+
+.overview-page__claim {
+  color: var(--primary);
+  text-decoration: underline;
+}
+
+.overview-page__claim:hover {
+  text-decoration: none;
+}
+
 .overview-page__conn-copy {
   flex-shrink: 0;
   padding: 2px 8px;
@@ -707,6 +796,13 @@ onUnmounted(() => {
   margin: var(--space-3) 0 0;
   font-size: var(--text-xs);
   color: var(--text-disabled);
+  line-height: var(--leading-normal);
+}
+
+.overview-page__conn-warning {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-xs);
+  color: var(--warning);
   line-height: var(--leading-normal);
 }
 

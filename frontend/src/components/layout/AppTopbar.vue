@@ -43,7 +43,8 @@ const ROUTE_TITLE = {
   ServerFiles:    'nav.files',
   ServerBackups:  'nav.backups',
   ServerSchedules: 'nav.schedules',
-  ServerPlayit:   'nav.playit',
+  ServerPlayit:   'nav.tunnel',
+  ServerDiagnostics: 'nav.diagnostics',
   ServerSettings: 'nav.properties',
   ServerGeneralSettings: 'nav.settings'
 }

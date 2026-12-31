@@ -80,12 +80,13 @@ const ALL_NAV_ITEMS = [
   { name: 'ServerFiles',    label: 'nav.files',      icon: 'files'    },
   { name: 'ServerBackups',  label: 'nav.backups',    icon: 'backups'  },
   { name: 'ServerSchedules', label: 'nav.schedules', icon: 'schedules' },
-  { name: 'ServerPlayit',   label: 'nav.playit',     icon: 'network'  },
+  { name: 'ServerPlayit',   label: 'nav.tunnel',    icon: 'network'  },
+  { name: 'ServerDiagnostics', label: 'nav.diagnostics', icon: 'diagnostics' },
   { name: 'ServerSettings', label: 'nav.properties', icon: 'properties' }
 ]
 
 // Nav entries hidden under managed mode (surfaces the fleet gate denies).
-const MANAGED_HIDDEN_NAV = new Set(['ServerBackups', 'ServerPlayit'])
+const MANAGED_HIDDEN_NAV = new Set(['ServerBackups', 'ServerPlayit', 'ServerDiagnostics'])
 
 // The add-on tab (ServerMods) is hidden for Vanilla (no add-on surface) and
 // relabelled "Plugins" for Bukkit-family loaders (Paper/Purpur/Folia/Pufferfish),
@@ -378,6 +379,9 @@ onUnmounted(() => {
             <circle cx="7.5" cy="7.5" r="6"/>
             <path d="M1.5 7.5h12"/>
             <path d="M7.5 1.5c1.85 1.7 2.85 3.85 2.85 6s-1 4.3-2.85 6c-1.85-1.7-2.85-3.85-2.85-6s1-4.3 2.85-6z"/>
+          </template>
+          <template v-else-if="item.icon === 'diagnostics'">
+            <path d="M1.5 7.5h2.4l1.5-3.5 2.1 7 1.8-5 1.1 1.5h3.1"/>
           </template>
           <template v-else-if="item.icon === 'properties'">
             <path d="M2 2.5h7"/>

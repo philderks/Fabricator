@@ -974,7 +974,7 @@ class InstallerBase(ABC):
             "sync-chunk-writes": server_config.get("syncChunkWrites", True),
             "use-native-transport": server_config.get("useNativeTransport", True),
             "online-mode": server_config.get("onlineMode", True),
-            "enforce-secure-profile": server_config.get("enforceSecureProfile", True),
+            "enforce-secure-profile": server_config.get("enforceSecureProfile", False),
             "hide-online-players": server_config.get("hideOnlinePlayers", False),
             "prevent-proxy-connections": server_config.get("preventProxyConnections", False),
             "log-ips": server_config.get("logIps", True),
