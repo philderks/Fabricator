@@ -217,7 +217,7 @@ textarea::placeholder {
 /* ---------------------------------------------------------------------------
  * Classic skin — Settings → Display → Interface design
  *
- * The modern skin is the default. Selecting "Classic" only sets
+ * Classic is the default; Modern is opt-in. Classic only sets
  * `<html data-design="classic">`; these rules restore the upstream palette and
  * component details without duplicating the whole stylesheet. Selectors carry
  * an extra attribute so they outrank the scoped component styles that paint
