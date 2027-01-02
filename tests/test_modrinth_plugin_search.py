@@ -60,6 +60,46 @@ def test_resolve_version_single_loader_still_works(client, tmp_servers_root):
     assert mock_resolve.call_args.kwargs["loaders"] is None
 
 
+def test_version_list_accepts_comma_joined_facets(client, tmp_servers_root):
+    """The version picker sends a plugin facet chain as one query value."""
+    with patch(
+        "backend.modrinth.routes.modrinth_client.get_project_versions"
+    ) as mock_versions:
+        mock_versions.return_value = [{"id": "v1"}]
+        resp = client.get(
+            "/api/modrinth/mod/SOMEPLUGIN/versions"
+            "?loaders=paper,spigot,bukkit&game_versions=1.21.4,1.20.6"
+        )
+    assert resp.status_code == 200
+    assert resp.get_json() == [{"id": "v1"}]
+    assert mock_versions.call_args.kwargs["loaders"] == ["paper", "spigot", "bukkit"]
+    assert mock_versions.call_args.kwargs["game_versions"] == ["1.21.4", "1.20.6"]
+
+
+def test_project_version_list_accepts_comma_joined_loaders(client, tmp_servers_root):
+    with patch(
+        "backend.modrinth.routes.modrinth_client.get_project_versions"
+    ) as mock_versions:
+        mock_versions.return_value = []
+        resp = client.get(
+            "/api/modrinth/project/SOMEPLUGIN/versions?loaders=paper,spigot,bukkit"
+        )
+    assert resp.status_code == 200
+    assert mock_versions.call_args.kwargs["loaders"] == ["paper", "spigot", "bukkit"]
+
+
+def test_version_list_keeps_repeated_loaders(client, tmp_servers_root):
+    with patch(
+        "backend.modrinth.routes.modrinth_client.get_project_versions"
+    ) as mock_versions:
+        mock_versions.return_value = []
+        resp = client.get(
+            "/api/modrinth/mod/SOMEPLUGIN/versions?loaders=paper&loaders=bukkit"
+        )
+    assert resp.status_code == 200
+    assert mock_versions.call_args.kwargs["loaders"] == ["paper", "bukkit"]
+
+
 def test_install_uses_server_loader_facets_for_paper(client, tmp_servers_root):
     """A Paper server resolves plugins against the paper/spigot/bukkit chain."""
     from backend.server import storage
