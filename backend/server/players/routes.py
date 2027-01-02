@@ -2,13 +2,17 @@
 import logging
 import re
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 from typing import Optional
 
 from flask import Blueprint, jsonify, request
 
+from backend.auth.redaction import is_token_request
 from backend.server import storage
 from backend.server.players import files as players_files
+from backend.server.players import inventory as players_inventory
+from backend.server.players import nbt
 from backend.server.players import lastseen as players_lastseen
 from backend.server.players import live as players_live
 from backend.server.players import playerdata as players_playerdata
@@ -157,14 +161,157 @@ def get_player_data(server_id, server, uuid):
     try:
         install_path = registry.resolve_install_path(server)
         level_name = players_lastseen.read_level_name(install_path, server)
-        data = players_playerdata.load_player_data(install_path, level_name, uuid)
+        found = players_playerdata.read_player_file(install_path, level_name, uuid)
+        if found is None:
+            return jsonify({"error": "No saved data for this player yet"}), 404
+        # Bound to the exact bytes summarised below; null while the file may not be edited.
+        revision = None
+        if _is_stopped(registry, server_id, server):
+            revision = players_inventory.content_revision(install_path, level_name, found[0], found[1])
+        data = players_playerdata.summarise(found[1], found[2], editable=revision is not None)
     except (ValueError, OSError, players_playerdata.PlayerDataError) as exc:
         # The cause can name host paths, so it goes to the log, not the client.
         logger.warning("Could not read player data on server %s: %s", server_id, exc.__cause__ or exc)
         return jsonify({"error": "The saved player data could not be read"}), 422
-    if data is None:
+    return jsonify({
+        **data,
+        "editableStats": data.get("editableStats", []),  # what PATCH .../data/stats would accept
+        "online": _is_online(registry, server, install_path, uuid),
+        "inventoryRevision": revision,
+    })
+
+
+_CONTAINER_SLOTS = {"Inventory": 36, "EnderItems": 27}
+
+
+@players_bp.route("/servers/<server_id>/players/<uuid>/data/inventory", methods=["PATCH"])
+@require_server
+@with_server_lock
+def move_inventory_stack(server_id, server, uuid):
+    return _edit_saved_data(
+        server_id, server, uuid, _parse_edit,
+        "Body needs revision (string), container (Inventory or EnderItems), an integer "
+        "slot source inside it, and exactly one of a different slot target, remove: true "
+        "or an integer count from 1 to 99",
+    )
+
+
+@players_bp.route("/servers/<server_id>/players/<uuid>/data/stats", methods=["PATCH"])
+@require_server
+@with_server_lock
+def set_player_stats(server_id, server, uuid):
+    return _edit_saved_data(
+        server_id, server, uuid, _parse_stats,
+        "Body needs revision (string) and any of health (1-1024), foodLevel (integer 0-20) and "
+        "respawn ({x, z: integers ±29999984, y: integer -64-319}), nothing else",
+    )
+
+
+def _edit_saved_data(server_id, server, uuid, parse, usage: str):
+    """Shared guarded PATCH of a stopped server's saved player file; ``parse`` maps the body to the edit or None."""
+    if is_token_request():  # also bucketed "never"; kept here so a bucket slip can't open it
+        return jsonify({"error": "Player data edits are not available to API tokens"}), 403
+    if not players_lastseen.is_valid_uuid(uuid):
+        return jsonify({"error": "Invalid player UUID"}), 400
+    body = request.get_json(silent=True)
+    change = parse(body)
+    if change is None:
+        return jsonify({"error": usage}), 400
+    registry = _registry()
+    if not _is_stopped(registry, server_id, server):
+        return jsonify({"error": "Stop the server before editing a player's saved data"}), 409
+    try:
+        install_path = registry.resolve_install_path(server)
+        level_name = players_lastseen.read_level_name(install_path, server)
+
+        def still_editable() -> bool:
+            # Fresh record: same server, install and world, still stopped.
+            current = storage.get_server(server_id)
+            return (current is not None and _is_stopped(registry, server_id, current)
+                    and registry.resolve_install_path(current) == install_path
+                    and players_lastseen.read_level_name(install_path, current) == level_name)
+
+        revision = players_inventory.edit(
+            install_path, level_name, uuid.lower(), body["revision"], change, still_editable,
+        )
+    except players_inventory.EditConflict as exc:
+        return jsonify({"error": str(exc)}), 409
+    except nbt.NbtError as exc:  # fixed messages that never name a path
+        return jsonify({"error": str(exc)}), 422
+    except (ValueError, OSError, players_playerdata.PlayerDataError) as exc:
+        logger.warning("Could not edit player data on server %s: %s", server_id, exc.__cause__ or exc)
+        return jsonify({"error": "The player data could not be updated"}), 422
+    if revision is None:
         return jsonify({"error": "No saved data for this player yet"}), 404
-    return jsonify({**data, "online": _is_online(registry, server, install_path, uuid)})
+    return jsonify({"inventoryRevision": revision})
+
+
+_MOVE_KEYS = {"revision", "container", "source", "target"}
+_REMOVE_KEYS = {"revision", "container", "source", "remove"}
+_COUNT_KEYS = {"revision", "container", "source", "count"}
+
+
+def _parse_edit(body):
+    """The nbt edit the body asks for as ``bytes -> bytes``, or None when malformed.
+
+    Exactly one of target (move/swap), remove: true or count (1-99); removal is never
+    inferred from a missing target.
+    """
+    if not isinstance(body, dict):
+        return None
+    revision, container, source = body.get("revision"), body.get("container"), body.get("source")
+    if type(revision) is not str or not revision or type(container) is not str:
+        return None
+    size = _CONTAINER_SLOTS.get(container)
+    # type() rather than isinstance: JSON true/false arrive as bool, an int subclass.
+    if size is None or type(source) is not int or not 0 <= source < size:
+        return None
+    if set(body) == _COUNT_KEYS:
+        count = body["count"]
+        if type(count) is not int or not 1 <= count <= 99:
+            return None
+        return partial(nbt.set_count, container=container, source=source, count=count)
+    if set(body) == _REMOVE_KEYS:
+        return partial(nbt.remove_stack, container=container, source=source) if body["remove"] is True else None
+    target = body.get("target")
+    if set(body) != _MOVE_KEYS or type(target) is not int or not 0 <= target < size or target == source:
+        return None
+    return partial(nbt.move_stack, container=container, source=source, target=target)
+
+
+_MAX_HEALTH_CAP = 1024  # hard limit; the saved max health can only lower it
+_MAX_SPAWN_XZ = 29999984
+
+
+def _parse_stats(body):
+    """``nbt.set_stats`` for the body's health, foodLevel and/or respawn, or None when malformed."""
+    if (not isinstance(body, dict) or not set(body) <= {"revision", "health", "foodLevel", "respawn"}
+            or not {"health", "foodLevel", "respawn"} & set(body)):
+        return None
+    revision, health, food = body.get("revision"), body.get("health"), body.get("foodLevel")
+    spawn = body.get("respawn")
+    if type(revision) is not str or not revision:
+        return None
+    # type() rejects bool; the bounded comparison rejects NaN/Infinity and huge ints without float overflow.
+    if "health" in body and not (type(health) in (int, float) and 1 <= health <= _MAX_HEALTH_CAP):
+        return None
+    if "foodLevel" in body and not (type(food) is int and 0 <= food <= 20):
+        return None
+    if "respawn" in body:
+        # Editor policy only: world border and build height are not checked against the world.
+        if not (isinstance(spawn, dict) and set(spawn) == {"x", "y", "z"}
+                and all(type(spawn[k]) is int for k in "xyz")
+                and all(abs(spawn[k]) <= _MAX_SPAWN_XZ for k in "xz") and -64 <= spawn["y"] <= 319):
+            return None
+        spawn = (spawn["x"], spawn["y"], spawn["z"])
+    return partial(nbt.set_stats, max_health=players_playerdata.max_health,
+                   health=None if health is None else float(health), food_level=food, respawn=spawn)
+
+
+def _is_stopped(registry, server_id, server) -> bool:
+    # Both the live process and the stored record must say "stopped"; missing or unknown fails closed.
+    return ((registry.get_status(server_id) or {}).get("status") == "stopped"
+            and server.get("status") == "stopped")
 
 
 def _is_online(registry, server, install_path: Path, uuid: str) -> bool:

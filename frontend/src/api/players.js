@@ -18,6 +18,19 @@ export async function getPlayerData(serverId, uuid) {
   return get(`/api/servers/${serverId}/players/${uuid}/data`)
 }
 
+/**
+ * Edit one stack. Body { revision, container, source } plus one of:
+ * target (move or swap), count (set quantity) or remove: true.
+ */
+export async function movePlayerInventoryItem(serverId, uuid, body) {
+  return patch(`/api/servers/${serverId}/players/${uuid}/data/inventory`, body)
+}
+
+/** Body { revision } plus only the changed health, foodLevel and/or respawn { x, y, z }. */
+export async function editPlayerStats(serverId, uuid, body) {
+  return patch(`/api/servers/${serverId}/players/${uuid}/data/stats`, body)
+}
+
 export async function addToWhitelist(serverId, name) {
   return post(`/api/servers/${serverId}/players/whitelist`, { name })
 }

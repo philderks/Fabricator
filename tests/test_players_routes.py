@@ -192,7 +192,7 @@ def test_player_data_returns_summary(client, tmp_servers_root):
     assert set(body) == {
         "health", "maxHealth", "foodLevel", "saturation", "xpLevel", "gameMode", "position",
         "dimension", "respawn", "inventory", "equipment", "enderChest", "dataVersion",
-        "savedAt", "online",
+        "savedAt", "online", "inventoryRevision", "editableStats",
     }
     assert body["xpLevel"] == 7
     assert body["online"] is False

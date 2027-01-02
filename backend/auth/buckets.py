@@ -180,6 +180,9 @@ _NEVER = [
     ("GET", "/api/servers/<server_id>/players/state"),
     ("GET", "/api/servers/<server_id>/players/online"),
     ("GET", "/api/servers/<server_id>/players/<uuid>/data"),
+    # Rewrites a world save file (#128); the route refuses tokens as well.
+    ("PATCH", "/api/servers/<server_id>/players/<uuid>/data/inventory"),
+    ("PATCH", "/api/servers/<server_id>/players/<uuid>/data/stats"),
     # players surface (bans / kick / ops / whitelist / known players)
     ("POST", "/api/servers/<server_id>/players/bans"),
     ("DELETE", "/api/servers/<server_id>/players/bans"),
