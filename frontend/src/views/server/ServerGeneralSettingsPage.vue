@@ -85,14 +85,14 @@ const autoStartOptions = [
 // two named designs are self-explanatory and the choice is persisted.
 const designOptions = [
   {
-    value: 'modern',
-    label: 'settings.display.designModern',
-    hint: 'settings.display.designModernHint',
-  },
-  {
     value: 'classic',
     label: 'settings.display.designClassic',
     hint: 'settings.display.designClassicHint',
+  },
+  {
+    value: 'modern',
+    label: 'settings.display.designModern',
+    hint: 'settings.display.designModernHint',
   },
 ]
 

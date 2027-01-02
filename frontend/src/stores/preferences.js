@@ -60,10 +60,9 @@ export const usePreferencesStore = defineStore('preferences', () => {
   const modSort = ref(persisted.modSort === 'filename' ? 'filename' : 'name')
   watch(modSort, (mode) => persist({ modSort: mode }))
 
-  // Skin: 'modern' is the deep-blue/teal look shipped in this fork; 'classic'
-  // restores the upstream orange-on-black palette for users who prefer it.
-  // It is a per-browser choice, so no backend migration is involved.
-  const uiDesign = ref(persisted.uiDesign === 'classic' ? 'classic' : 'modern')
+  // Skin: 'classic' is the orange-on-black default; 'modern' is the opt-in
+  // deep-blue/teal look. Per-browser, so no backend migration is involved.
+  const uiDesign = ref(persisted.uiDesign === 'modern' ? 'modern' : 'classic')
 
   function applyDesign(design) {
     if (typeof document === 'undefined') return
